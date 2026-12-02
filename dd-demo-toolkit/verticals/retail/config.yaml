@@ -1,0 +1,418 @@
+# Retail vertical — multi-brand omnichannel retailer (flagship scenario: KnitWell Group).
+#
+# WHY a dedicated vertical: KWG's ask is a CENTRALIZED platform across eight
+# brands (Ann Taylor, LOFT, Talbots, Chico's, White House Black Market, Soma,
+# Lane Bryant, Haven Well Within) and every channel — web, mobile app, and ~3,000
+# stores' POS — plus the AI and data layer behind them. None of the existing
+# verticals model a storefront/checkout/POS estate, so this one does, on its own
+# terms. Brand names are VALUES of the `brand` location dimension, so another
+# multi-brand retailer can reuse the vertical by swapping that list.
+#
+# THE THESIS (one incident, many lenses): a single change — a feature flag
+# rolling out a new express-pay checkout on ONE brand's web storefront during
+# peak — shows up in the SDLC lens (flag rollout), the APM lens (checkout /
+# payment errors), the digital lens (checkout failures, conversion) and the
+# business lens (orders, revenue), while mobile, POS and the other seven brands
+# stay flat. Plugin: plugins/express_pay_flag_regression.py.
+#
+# The AI/data lenses the onsite deck asks for are standalone assets on the same
+# platform: LLM product recommendations (evals + experiment lift + cost), AI
+# Gateway (spend, guardrails, prompt injection) and data observability on the
+# feeds the recommender and storefront depend on.
+#
+# Namespace: retail.*  ·  No percentile metrics (team preference) — gauges + counters.
+# Counters carry drift 0 and integer midpoints so they never emit fractional
+# orders/transactions; the cascade plugin writes integers for the ones it drives.
+
+vertical:
+  name: retail
+  display_name: "Multi-Brand Retail (KnitWell Group)"
+  description: "Eight women's fashion brands on one platform: web storefronts, mobile apps and store POS, the commerce and order-management services behind them, LLM product recommendations behind an AI gateway, and the catalog/pricing/inventory/customer data feeds that power it all."
+  env_prefix: retail
+  emit_interval_sec: 15
+
+# LLM Observability: the simulator's retail library (simulator/llm_obs.py,
+# selected by vertical_name) emits product-recommendation traces under
+# ml_app=product-recommender — personalized recs, prompt-version experiments,
+# and a prompt-injection case blocked at the gateway.
+llm_observability:
+  enabled: true
+
+# RUM: the shared metrics emitter (simulator/rum.py) is hospitality-themed and
+# would leak hospitality.rum.* into the demo org, so it stays off. REAL RUM comes
+# from the KnitWell storefront (docker/knitwell_storefront, compose profile
+# retail-storefront, DD_DEMO_RETAIL_STOREFRONT=true): Playwright shoppers on a
+# RUM-instrumented shop produce genuine sessions, replays, actions, errors and
+# feature-flag evaluations in the "KnitWell Storefront" RUM application.
+rum:
+  enabled: false
+  app_name: "KnitWell Storefront"
+  app_type: "browser"
+
+locations:
+  dimensions:
+  - name: brand
+    values:
+    - ann-taylor
+    - loft
+    - talbots
+    - chicos
+    - whbm
+    - soma
+    - lane-bryant
+    - haven-well-within
+  # 3 regions (coprime with 8 brands) so a count-24 device type covers every
+  # brand × region pair under the engine's per-dimension round-robin.
+  - name: region
+    values:
+    - east
+    - central
+    - west
+
+device_categories:
+
+  # Digital storefronts — one telemetry node per brand × region × channel.
+  # device_type IS the channel (web_storefront / mobile_app) so `by {device_type}`
+  # splits web from app without a new tag key. The checkout + conversion metrics
+  # (drift 0) are owned by the express-pay cascade plugin, which holds baseline
+  # for every node outside the incident; ranges are wide enough for its excursion.
+  digital_storefront:
+    ip_base: '10.70'
+    devices:
+    - type: web_storefront
+      manufacturer: KnitWell
+      model: Headless Storefront
+      firmware: "2026.11"
+      count: 24
+      service: storefront-bff
+      metrics:
+      - {name: retail.storefront.sessions_active, type: gauge, unit: "1", range: [150, 1600], drift: 40.0}
+      - {name: retail.storefront.conversion_rate_pct, type: gauge, unit: "%", range: [0.5, 5.0], drift: 0}
+      - {name: retail.storefront.cart_abandonment_pct, type: gauge, unit: "%", range: [55, 92], drift: 0}
+      - {name: retail.storefront.lcp_ms, type: gauge, unit: ms, range: [900, 4800], drift: 0}
+      - {name: retail.storefront.client_errors_total, type: counter, unit: "1", range: [0, 4], drift: 0}
+      - {name: retail.checkout.orders_total, type: counter, unit: "1", range: [0, 40], drift: 0}
+      - {name: retail.checkout.failures_total, type: counter, unit: "1", range: [0, 20], drift: 0}
+      - {name: retail.checkout.aov_usd, type: gauge, unit: USD, range: [78, 142], drift: 1.5}
+    - type: mobile_app
+      manufacturer: KnitWell
+      model: iOS + Android App
+      firmware: "8.4"
+      count: 24
+      service: mobile-bff
+      metrics:
+      - {name: retail.storefront.sessions_active, type: gauge, unit: "1", range: [100, 1100], drift: 30.0}
+      - {name: retail.storefront.conversion_rate_pct, type: gauge, unit: "%", range: [0.5, 5.0], drift: 0}
+      - {name: retail.storefront.cart_abandonment_pct, type: gauge, unit: "%", range: [55, 92], drift: 0}
+      - {name: retail.storefront.lcp_ms, type: gauge, unit: ms, range: [900, 4800], drift: 0}
+      - {name: retail.storefront.client_errors_total, type: counter, unit: "1", range: [0, 4], drift: 0}
+      - {name: retail.checkout.orders_total, type: counter, unit: "1", range: [0, 40], drift: 0}
+      - {name: retail.checkout.failures_total, type: counter, unit: "1", range: [0, 20], drift: 0}
+      - {name: retail.checkout.aov_usd, type: gauge, unit: USD, range: [72, 130], drift: 1.5}
+
+  # Store POS — one cluster node per brand × region (aggregate of that region's
+  # stores for the brand). POS vendor is unconfirmed (discovery question), so the
+  # manufacturer stays generic.
+  store_pos:
+    ip_base: '10.71'
+    devices:
+    - type: pos_store_cluster
+      manufacturer: Store POS
+      model: Regional Store Cluster
+      firmware: "2026.3"
+      count: 24
+      service: pos-store-gateway
+      metrics:
+      - {name: retail.pos.transactions_total, type: counter, unit: "1", range: [8, 32], drift: 0}
+      - {name: retail.pos.payment_auth_latency_ms, type: gauge, unit: ms, range: [180, 600], drift: 15.0}
+      - {name: retail.pos.terminal_uptime_pct, type: gauge, unit: "%", range: [97.5, 100.0], drift: 0.15}
+      - {name: retail.pos.store_sync_lag_sec, type: gauge, unit: s, range: [5, 70], drift: 4.0}
+      - {name: retail.pos.bopis_ready_on_time_pct, type: gauge, unit: "%", range: [88, 99], drift: 0.6}
+
+  # Order management + inventory availability, one node per brand.
+  commerce_platform:
+    ip_base: '10.72'
+    devices:
+    - type: oms_node
+      manufacturer: KnitWell
+      model: Order Management
+      firmware: "5.2"
+      count: 8
+      service: order-management-service
+      metrics:
+      - {name: retail.inventory.sync_lag_sec, type: gauge, unit: s, range: [10, 180], drift: 6.0}
+      - {name: retail.oms.fulfillment_sla_pct, type: gauge, unit: "%", range: [93.0, 99.5], drift: 0.3}
+      - {name: retail.oms.split_shipment_pct, type: gauge, unit: "%", range: [4, 14], drift: 0.5}
+
+  # LLM product recommendations. rec_engine_node = the production recommender per
+  # brand (business outcomes: CTR, lift vs control, attributed revenue, cost).
+  # Lift, attributed revenue and out-of-stock % are owned by the stale-inventory
+  # cascade plugin (drift 0, held at a per-brand baseline outside its incident).
+  # rec_eval_node = one node per candidate model (count 1 → all land on the first
+  # brand/region; dashboards split them `by {device_model}`, never by brand).
+  ai_recommendations:
+    ip_base: '10.73'
+    devices:
+    - type: rec_engine_node
+      manufacturer: KnitWell
+      model: Product Recommender
+      firmware: "3.1"
+      count: 8
+      service: product-recommendation-service
+      metrics:
+      - {name: retail.ai.rec_requests_total, type: counter, unit: "1", range: [40, 120], drift: 0}
+      - {name: retail.ai.rec_click_through_pct, type: gauge, unit: "%", range: [6, 14], drift: 0.4}
+      - {name: retail.ai.rec_conversion_lift_pct, type: gauge, unit: "%", range: [0, 18], drift: 0}
+      - {name: retail.ai.rec_attributed_revenue_usd, type: gauge, unit: USD, range: [200, 9000], drift: 0}
+      - {name: retail.ai.rec_out_of_stock_pct, type: gauge, unit: "%", range: [0, 50], drift: 0}
+      - {name: retail.ai.rec_latency_ms, type: gauge, unit: ms, range: [180, 900], drift: 25.0}
+      - {name: retail.ai.cost_per_1k_recs_usd, type: gauge, unit: USD, range: [0.6, 2.4], drift: 0.05}
+    # Ranges encode the quality/cost profile: sonnet ≳ gpt-4o > gpt-4o-mini on
+    # relevance and hallucination (recommending out-of-stock / nonexistent SKUs),
+    # with the cheap model cheapest.
+    - type: rec_eval_node
+      manufacturer: Anthropic
+      model: claude-sonnet-4-5
+      firmware: "2026-09"
+      count: 1
+      metrics:
+      - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.88, 0.96], drift: 0.008}
+      - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [0.5, 2.0], drift: 0.1}
+      - {name: retail.ai_eval.brand_voice_score, type: gauge, unit: "1", range: [0.88, 0.97], drift: 0.008}
+      - {name: retail.ai_eval.cost_per_1k_usd, type: gauge, unit: USD, range: [1.8, 2.4], drift: 0.04}
+      - {name: retail.ai_eval.latency_ms, type: gauge, unit: ms, range: [420, 780], drift: 20.0}
+    - type: rec_eval_node
+      manufacturer: OpenAI
+      model: gpt-4o
+      firmware: "2026-08"
+      count: 1
+      metrics:
+      - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.84, 0.93], drift: 0.008}
+      - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [1.0, 3.2], drift: 0.12}
+      - {name: retail.ai_eval.brand_voice_score, type: gauge, unit: "1", range: [0.82, 0.92], drift: 0.008}
+      - {name: retail.ai_eval.cost_per_1k_usd, type: gauge, unit: USD, range: [1.4, 2.0], drift: 0.04}
+      - {name: retail.ai_eval.latency_ms, type: gauge, unit: ms, range: [380, 720], drift: 20.0}
+    - type: rec_eval_node
+      manufacturer: OpenAI
+      model: gpt-4o-mini
+      firmware: "2026-08"
+      count: 1
+      metrics:
+      - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.72, 0.84], drift: 0.01}
+      - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [3.5, 7.5], drift: 0.2}
+      - {name: retail.ai_eval.brand_voice_score, type: gauge, unit: "1", range: [0.70, 0.82], drift: 0.01}
+      - {name: retail.ai_eval.cost_per_1k_usd, type: gauge, unit: USD, range: [0.2, 0.4], drift: 0.01}
+      - {name: retail.ai_eval.latency_ms, type: gauge, unit: ms, range: [220, 420], drift: 15.0}
+
+  # AI Gateway — one policy/routing node per brand: spend, tokens, cache, and the
+  # guardrail counters (policy blocks, prompt-injection attempts, PII redactions).
+  ai_gateway:
+    ip_base: '10.74'
+    devices:
+    - type: ai_gateway_node
+      manufacturer: KnitWell
+      model: AI Gateway
+      firmware: "1.6"
+      count: 8
+      service: ai-gateway
+      metrics:
+      - {name: retail.ai_gateway.spend_usd_hourly, type: gauge, unit: USD, range: [6, 30], drift: 1.2}
+      - {name: retail.ai_gateway.requests_total, type: counter, unit: "1", range: [60, 180], drift: 0}
+      - {name: retail.ai_gateway.tokens_total, type: counter, unit: "1", range: [20000, 60000], drift: 0}
+      - {name: retail.ai_gateway.policy_blocks_total, type: counter, unit: "1", range: [0, 4], drift: 0}
+      - {name: retail.ai_gateway.prompt_injection_attempts_total, type: counter, unit: "1", range: [0, 2], drift: 0}
+      - {name: retail.ai_gateway.pii_redactions_total, type: counter, unit: "1", range: [0, 6], drift: 0}
+      - {name: retail.ai_gateway.cache_hit_pct, type: gauge, unit: "%", range: [18, 46], drift: 1.0}
+
+  # Data platform — the four feeds the storefront + recommender depend on, one
+  # node per brand each. device_model names the feed. Freshness and volume are
+  # owned by the stale-inventory cascade plugin (drift 0, wide range for its
+  # excursion, per-feed baseline held everywhere else).
+  data_platform:
+    ip_base: '10.75'
+    devices:
+    - type: data_pipeline
+      manufacturer: KnitWell
+      model: catalog-feed
+      firmware: "2026.11"
+      count: 8
+      metrics: &pipeline_metrics
+      - {name: retail.data.freshness_min, type: gauge, unit: min, range: [2, 60], drift: 0}
+      - {name: retail.data.volume_pct_of_expected, type: gauge, unit: "%", range: [40, 103], drift: 0}
+      - {name: retail.data.null_rate_pct, type: gauge, unit: "%", range: [0.1, 1.2], drift: 0.08}
+    - type: data_pipeline
+      manufacturer: KnitWell
+      model: pricing-feed
+      firmware: "2026.11"
+      count: 8
+      metrics: *pipeline_metrics
+    - type: data_pipeline
+      manufacturer: KnitWell
+      model: inventory-feed
+      firmware: "2026.11"
+      count: 8
+      metrics: *pipeline_metrics
+    - type: data_pipeline
+      manufacturer: KnitWell
+      model: customer-360
+      firmware: "2026.11"
+      count: 8
+      metrics: *pipeline_metrics
+
+  # SDLC — release pipeline per brand. flag_rollout_pct is the express-pay-v2
+  # flag the cascade plugin ramps and rolls back (drift 0, plugin-owned).
+  delivery:
+    ip_base: '10.76'
+    devices:
+    - type: release_pipeline
+      manufacturer: KnitWell
+      model: Storefront Release Train
+      firmware: "2026.11"
+      count: 8
+      metrics:
+      - {name: retail.sdlc.deploys_per_day, type: gauge, unit: "1", range: [3, 14], drift: 0.4}
+      - {name: retail.sdlc.change_failure_rate_pct, type: gauge, unit: "%", range: [4, 16], drift: 0.4}
+      - {name: retail.sdlc.lead_time_hours, type: gauge, unit: h, range: [6, 48], drift: 1.2}
+      - {name: retail.sdlc.flag_rollout_pct, type: gauge, unit: "%", range: [0, 100], drift: 0}
+
+  # Edge security per brand — what App & API Protection sees in front of the
+  # storefronts: bots, credential stuffing on login, card testing on checkout,
+  # and what got blocked. Everything except requests_inspected is owned by the
+  # card-testing cascade plugin (drift 0, held at baseline outside its incident).
+  edge_security:
+    ip_base: '10.78'
+    devices:
+    - type: waf_edge_node
+      manufacturer: KnitWell
+      model: App & API Protection Edge
+      firmware: "2026.11"
+      count: 8
+      service: storefront-bff
+      metrics:
+      - {name: retail.security.requests_inspected_total, type: counter, unit: "1", range: [400, 1200], drift: 0}
+      - {name: retail.security.bot_requests_total, type: counter, unit: "1", range: [0, 800], drift: 0}
+      - {name: retail.security.card_testing_attempts_total, type: counter, unit: "1", range: [0, 400], drift: 0}
+      - {name: retail.security.credential_stuffing_attempts_total, type: counter, unit: "1", range: [0, 300], drift: 0}
+      - {name: retail.security.blocked_requests_total, type: counter, unit: "1", range: [0, 800], drift: 0}
+      - {name: retail.security.payment_decline_pct, type: gauge, unit: "%", range: [1, 40], drift: 0}
+
+  # Cloud cost per brand — the deck's 2027 "Cloud Cost Management" priority.
+  cloud_cost:
+    ip_base: '10.77'
+    devices:
+    - type: cloud_cost_feed
+      manufacturer: KnitWell
+      model: Cloud Cost Allocation
+      firmware: "1.0"
+      count: 8
+      metrics:
+      - {name: retail.cloud.cost_usd_hourly, type: gauge, unit: USD, range: [180, 920], drift: 12.0}
+      - {name: retail.cloud.idle_spend_pct, type: gauge, unit: "%", range: [9, 26], drift: 0.5}
+      - {name: retail.cloud.peak_scaling_ratio, type: gauge, unit: "1", range: [1.0, 3.2], drift: 0.05}
+
+# APM services. Languages limited to the engine's downstream templates
+# (java/dotnet/python/go/swift) — anything else emits no child spans.
+services:
+  - name: storefront-bff
+    host: storefront-web-01
+    language: java
+    framework: Spring Boot
+    description: "Headless web storefront backend-for-frontend shared by all eight brand sites"
+    operations:
+    - {name: GET /api/catalog/search, latency_base_ms: 70, latency_p99_ms: 350, error_rate: 0.01}
+    - {name: GET /api/pdp/sku, latency_base_ms: 55, latency_p99_ms: 280, error_rate: 0.008}
+    - {name: POST /api/cart/add, latency_base_ms: 60, latency_p99_ms: 300, error_rate: 0.01}
+    dependencies:
+    - {service: product-recommendation-service, operation: POST /api/recs/generate, probability: 0.5}
+    - {service: inventory-availability-api, operation: GET /api/inventory/availability, probability: 0.4}
+    - {service: checkout-service, operation: POST /api/checkout/submit, probability: 0.25}
+
+  - name: mobile-bff
+    host: mobile-bff-01
+    language: go
+    framework: stdlib
+    description: "Backend-for-frontend for the iOS and Android brand apps"
+    operations:
+    - {name: GET /api/feed/home, latency_base_ms: 45, latency_p99_ms: 220, error_rate: 0.008}
+    - {name: POST /api/cart/add, latency_base_ms: 50, latency_p99_ms: 240, error_rate: 0.01}
+    dependencies:
+    - {service: product-recommendation-service, operation: POST /api/recs/generate, probability: 0.5}
+    - {service: checkout-service, operation: POST /api/checkout/submit, probability: 0.25}
+
+  - name: checkout-service
+    host: checkout-01
+    language: java
+    framework: Spring Boot
+    description: "Cart-to-order checkout, including the express-pay flow behind the express-pay-v2 flag"
+    operations:
+    - {name: POST /api/checkout/submit, latency_base_ms: 140, latency_p99_ms: 650, error_rate: 0.01}
+    - {name: POST /api/checkout/express-pay, latency_base_ms: 120, latency_p99_ms: 560, error_rate: 0.012}
+    dependencies:
+    - {service: payment-orchestrator, operation: POST /api/payments/authorize, probability: 0.9}
+    - {service: inventory-availability-api, operation: GET /api/inventory/availability, probability: 0.6}
+    - {service: order-management-service, operation: POST /api/orders/create, probability: 0.8}
+
+  - name: payment-orchestrator
+    host: payments-01
+    language: go
+    framework: stdlib
+    description: "Payment authorization, tokenization and wallet routing for web, app and cross-border orders"
+    operations:
+    - {name: POST /api/payments/authorize, latency_base_ms: 110, latency_p99_ms: 520, error_rate: 0.008}
+    - {name: POST /api/payments/tokenize, latency_base_ms: 40, latency_p99_ms: 200, error_rate: 0.005}
+
+  - name: inventory-availability-api
+    host: inventory-01
+    language: go
+    framework: stdlib
+    description: "Real-time store + DC inventory availability (ship-to-home, BOPIS)"
+    operations:
+    - {name: GET /api/inventory/availability, latency_base_ms: 30, latency_p99_ms: 160, error_rate: 0.005}
+
+  - name: order-management-service
+    host: oms-01
+    language: dotnet
+    framework: ".NET 8"
+    description: "Order management: order creation, fulfillment routing, split shipments"
+    operations:
+    - {name: POST /api/orders/create, latency_base_ms: 90, latency_p99_ms: 420, error_rate: 0.008}
+    - {name: GET /api/orders/status, latency_base_ms: 35, latency_p99_ms: 170, error_rate: 0.004}
+
+  - name: pos-store-gateway
+    host: pos-gw-01
+    language: dotnet
+    framework: ".NET 8"
+    description: "Store POS gateway: transactions, returns and store-to-OMS sync"
+    operations:
+    - {name: POST /api/pos/transaction, latency_base_ms: 80, latency_p99_ms: 380, error_rate: 0.006}
+    - {name: POST /api/pos/sync, latency_base_ms: 60, latency_p99_ms: 300, error_rate: 0.006}
+    dependencies:
+    - {service: payment-orchestrator, operation: POST /api/payments/authorize, probability: 0.7}
+    - {service: inventory-availability-api, operation: GET /api/inventory/availability, probability: 0.3}
+
+  - name: product-recommendation-service
+    host: recs-01
+    language: python
+    framework: FastAPI
+    description: "LLM-generated product recommendations ('complete the look', size/fit, gifting) per brand"
+    operations:
+    - {name: POST /api/recs/generate, latency_base_ms: 260, latency_p99_ms: 1100, error_rate: 0.015}
+    dependencies:
+    - {service: ai-gateway, operation: POST /v1/chat/completions, probability: 0.8}
+
+  - name: ai-gateway
+    host: ai-gateway-01
+    language: go
+    framework: stdlib
+    description: "AI gateway: model routing, caching, spend limits, PII redaction and prompt-injection guardrails"
+    operations:
+    - {name: POST /v1/chat/completions, latency_base_ms: 220, latency_p99_ms: 950, error_rate: 0.01}
+
+  - name: loyalty-api
+    host: loyalty-01
+    language: java
+    framework: Spring Boot
+    description: "Cross-brand loyalty profile, points and offers"
+    operations:
+    - {name: GET /api/loyalty/profile, latency_base_ms: 40, latency_p99_ms: 200, error_rate: 0.006}
+    - {name: POST /api/loyalty/earn, latency_base_ms: 55, latency_p99_ms: 260, error_rate: 0.008}

@@ -105,6 +105,7 @@ jobs:
             insurance,
             manufacturing,
             oilgas,
+            retail,
             waste_management,
           ]
     steps:

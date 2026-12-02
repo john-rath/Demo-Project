@@ -1,0 +1,730 @@
+{
+  "title": "Retail — Data, Delivery & Cloud Cost",
+  "description": "[dd-demo-toolkit:retail] The feeds behind every brand's storefront and recommender (catalog, pricing, inventory, customer-360: freshness, volume, nulls), the delivery pipeline (deploys, change failure rate, lead time, flag rollouts) and cloud cost per brand.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "region",
+      "prefix": "region",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🧱 Data, Delivery & Cloud Cost — the foundation under the journey\nStale or broken feeds become wrong prices and out-of-stock recommendations; risky changes become checkout incidents; unallocated cloud spend becomes margin. One page, per brand.",
+        "background_color": "vivid_blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Worst feed freshness (min)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "max:retail.data.freshness_min{device_type:data_pipeline,$brand,$region}",
+                "aggregator": "max"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 20,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 12,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 12,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "min"
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Avg null rate %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "n",
+                "query": "avg:retail.data.null_rate_pct{device_type:data_pipeline,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "n"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 1.5,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 1.0,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 1.0,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Deploys / day (all brands)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "d",
+                "query": "sum:retail.sdlc.deploys_per_day{device_type:release_pipeline,$brand}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "d"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Change failure rate %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.sdlc.change_failure_rate_pct{device_type:release_pipeline,$brand}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 15,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 10,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 10,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Cloud cost / hr",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "sum:retail.cloud.cost_usd_hourly{device_type:cloud_cost_feed,$brand}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Idle spend %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "avg:retail.cloud.idle_spend_pct{device_type:cloud_cost_feed,$brand}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "i"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 22,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 15,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 15,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 10,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🧪 Data feeds — freshness, volume, quality",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Freshness (min) by feed",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "max:retail.data.freshness_min{device_type:data_pipeline,$brand,$region} by {device_model}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f",
+                "alias": "minutes stale"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 20",
+            "display_type": "error dashed",
+            "label": "SLO"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Volume % of expected by feed",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.data.volume_pct_of_expected{device_type:data_pipeline,$brand,$region} by {device_model}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "v",
+                "alias": "% of expected"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 5,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Null rate % by feed",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "n",
+                "query": "avg:retail.data.null_rate_pct{device_type:data_pipeline,$brand,$region} by {device_model}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "n",
+                "alias": "null %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 1.5",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 5,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Inventory sync lag (s) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "avg:retail.inventory.sync_lag_sec{device_type:oms_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "sync lag s"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 8,
+        "width": 12,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🚀 Delivery — flags, deploys, DORA",
+        "background_color": "vivid_orange",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 11,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Flag rollout % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "r",
+                "alias": "rollout %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 12,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Deploys per day by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "d",
+                "query": "avg:retail.sdlc.deploys_per_day{device_type:release_pipeline,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "d",
+                "alias": "deploys/day"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 12,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Change failure rate % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.sdlc.change_failure_rate_pct{device_type:release_pipeline,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "CFR %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 15,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Lead time for changes (h) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:retail.sdlc.lead_time_hours{device_type:release_pipeline,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l",
+                "alias": "hours"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 15,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 💸 Cloud cost per brand",
+        "background_color": "white",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 18,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Cloud cost (USD/hr) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.cloud.cost_usd_hourly{device_type:cloud_cost_feed,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "USD/hr"
+              }
+            ],
+            "display_type": "area"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Idle spend % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "avg:retail.cloud.idle_spend_pct{device_type:cloud_cost_feed,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "i",
+                "alias": "idle %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Peak scaling ratio by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "avg:retail.cloud.peak_scaling_ratio{device_type:cloud_cost_feed,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p",
+                "alias": "x baseline"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+# Retail vertical — multi-brand omnichannel (flagship: KnitWell Group)
+
+Eight brands (Ann Taylor, LOFT, Talbots, Chico's, White House Black Market,
+Soma, Lane Bryant, Haven Well Within) on one platform, across web, mobile app
+and store POS, plus the AI recommender, AI gateway, data feeds and edge
+security behind them. Account context: [`/KWG_ECOMMERCE_PLAN.md`](../../../KWG_ECOMMERCE_PLAN.md).
+
+## Run it
+
+`.env`: `DD_DEMO_VERTICAL=retail` and `DD_DEMO_RETAIL_STOREFRONT=true`, with
+`DD_RUM_APPLICATION_ID` set to the **KnitWell Storefront** RUM app. For a clean
+KnitWell org, also set `DD_DEMO_MOCK_FLEET=false` and `DD_DEMO_AGENTIC=false`.
+Then use `make ui` (Deploy), or `dd-demo setup --vertical retail` followed by
+`make up`. The storefront is at <http://localhost:8810/loft>.
+
+`make up` also starts the EY `llm-experiment` runner, which is always on. Stop
+it with `docker stop dd-demo-llm-experiment` for a KnitWell-only org.
+
+## Fire an incident on demand (testing and live demos)
+
+Nothing waits on a timer. With `DD_DEMO_INCIDENT_MODE=manual` in `.env`
+(recommended for demos), incidents only run when you fire them:
+
+- Open **<http://localhost:8810/_demo>**, which shows each incident's live phase
+  with a **Trigger now** button, or
+- Run `make incident NAME=express-pay` (or `stale-inventory`, `card-testing`).
+
+The incident starts on the next simulator tick (≤15s) and runs about 9 minutes.
+While it runs, shopper traffic shifts toward the affected brand, so real RUM
+sessions show it within a minute or two. `DD_DEMO_INCIDENT_MODE=auto` (the
+default) restores the random timers below, for a tenant left running unattended.
+
+## Native Datadog Feature Flags
+
+`express-pay-v2` is a **real flag** in Datadog Feature Flags (environment
+`demo`, targeting rule `brand ONE_OF loft`). `retail-flag-controller` provisions
+the environment, flag and rule idempotently. The storefront evaluates the flag
+with Datadog's OpenFeature provider (`@datadog/openfeature-browser`), so
+exposures and RUM flag tracking are native. RUM records the variant
+(`@feature_flags.express-pay-v2:on` / `off`), and only `on` shoppers see
+Express Pay and fail during the incident.
+
+**Default: demo mode (`RETAIL_FLAG_MODE=scripted`).** Trigger the LOFT
+incident and the controller moves the real rule 0 → 50% in about 2 minutes. It
+rolls back on schedule, so the whole incident takes about 9 minutes and every
+change shows in the flag's history. Use this live.
+
+**Optional: canary with auto-abort (`RETAIL_FLAG_MODE=canary` in `.env`, then
+`make up`).** The rule becomes a Datadog **CANARY**: 10% → 25% → 50% (3 minutes
+a step, then a pause record), guarded by the native **[RUM] Error count**
+metric with **ABORT**. Datadog compares errors per shopper in treatment versus
+control and can stop the rollout itself. Datadog paces it, not us: the
+evaluation window is about 12 minutes and analysis runs every couple of
+minutes, so **pre-run it ~15 minutes before the meeting** and show the result
+rather than waiting live. Verified live so far: Datadog runs the rollout,
+receives exposures, and computes the comparison (one run: 24 errors across 15
+`on` shoppers versus 0 across 9 `off`). The automatic abort itself hasn't been
+observed yet. If the canary hasn't decided by the end of the incident, the
+controller resets the rule to 0%.
+
+Canary mechanics learned the hard way:
+- The evaluation window is the schedule's timed length. After it, the experiment
+  is `READY_FOR_DECISION`, and a fully rolled-out schedule refuses `/stop`.
+- Only canary participants get `doLog=true`, and the SDK flushes exposures
+  about 20–30 seconds after evaluation. The synthetic shopper keeps those tabs
+  open until `/api/v2/exposures` fires.
+- Control needs some baseline errors (the 6% recs-widget timeout), or the
+  analysis reports `ZERO_VARIANCE` with no p-value.
+
+## Assets (standalone; pick what fits the conversation)
+
+| Asset | Use it to show |
+|---|---|
+| **KnitWell Portfolio — Brand Command Center** | The executive view: one row per brand with revenue, checkout success, conversion, stores, AI lift, AI and cloud spend, and feed freshness; what's alerting now; Cyber 5 readiness. |
+| **Omnichannel Journey** | Every brand × channel: conversion, checkout, POS, fulfillment, with flags/deploys and APM beside the business KPIs. |
+| **AI Recommendations & Gateway** | Lift vs control, AI revenue, out-of-stock grounding, the model scorecard, and gateway spend and guardrails. |
+| **Security in the AI Era** | Card testing, bots and credential stuffing per brand, edge blocking, payment declines, and AI Guard (prompt injection, PII, policy). |
+| **Data, Delivery & Cloud Cost** | Feed freshness, volume and nulls; DORA-style delivery; flag rollouts; cloud cost per brand. |
+| Notebooks | **LOFT Web Checkout Regression RCA** (flag → checkout → revenue) and **Talbots AI Recs Regression RCA** (data → AI → revenue). |
+| RUM → **KnitWell Storefront** | Real sessions with Session Replay, the view funnel (home → category → product → cart → checkout → confirmation), `express-pay-v2` feature-flag evaluations, errors and rage clicks. |
+| LLM Observability | Live traces in `ml_app:product-recommender`, plus **Experiments** in project *KnitWell Product Recommender*: 3 models × 2 prompt versions on relevance, inventory grounding, invented SKUs, brand voice and AI Guard refusal. |
+| Workflows | Auto-rollback of the flag, recommender fallback on a stale feed, and card-testing blocking. The "act" steps are no-ops until a connection is bound (see `workflows.yaml`). |
+
+## Live incidents (three, disjoint by brand, namespace, domain and time)
+
+Timings apply only in `auto` mode; in `manual` mode each runs only when triggered.
+
+| Plugin | First run | Repeats | What happens |
+|---|---|---|---|
+| `express_pay_flag_regression.py` | ~1–2 min | every 20–30 min | **LOFT web**: express-pay-v2 flag 0 → 50% → checkout failures ~35% → conversion drops ~3.2% → ~1.4% → rollback. Real LOFT RUM sessions on the flag fail at checkout too. |
+| `stale_inventory_recs.py` | ~15–17 min | every 30–40 min | **Talbots**: inventory feed goes 45 min stale → ~38% of AI recs out of stock → lift ~12% → ~1.5%, AI revenue −70% → backfill. CTR barely moves. Real Talbots PDPs show out-of-stock recs. |
+| `card_testing_attack.py` | ~31–34 min | every 40–50 min | **Chico's**: card-testing botnet → declines ~28% → App & API Protection blocking rule → declines back to ~4% → attack fades. |
+
+LOFT's app, the stores, and every other brand stay at baseline during each
+incident. That isolation is what makes the RCA land.
+
+## Conventions specific to this vertical
+
+- Plugin-owned metrics have drift 0 and a range wide enough for their
+  excursion (STYLE_GUIDE §9.6). Each plugin holds every node it owns at
+  baseline outside its incident.
+- Counters have drift 0 and integer midpoints, so nothing emits fractional orders.
+- Model-eval nodes are `count: 1` per model and all sit on the first
+  brand/region. Split them `by {device_model}`, never by brand.
+- Plugins publish their phase to `/cascade-state/retail-*.json` for the
+  storefront (STYLE_GUIDE §9.8).
+- The simulator's hospitality RUM metrics emitter stays off. Real RUM comes
+  from the storefront.

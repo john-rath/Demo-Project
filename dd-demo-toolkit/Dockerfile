@@ -19,9 +19,14 @@ COPY pyproject.toml requirements.txt ./
 # Install package
 RUN pip install --no-cache-dir -e .
 
-# Create non-root user and fix permissions
+# Create non-root user and fix permissions. /cascade-state is the mount point
+# of the shared `cascade-state` volume plugins write phase files to; creating
+# it owned by `simulator` makes a fresh named volume inherit that ownership
+# (otherwise Docker creates it root-owned and every plugin write fails).
 RUN useradd -m -u 1000 simulator \
-    && chown -R simulator:simulator /app
+    && chown -R simulator:simulator /app \
+    && mkdir -p /cascade-state \
+    && chown simulator:simulator /cascade-state
 
 USER simulator
 

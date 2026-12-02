@@ -1,0 +1,641 @@
+{
+  "title": "KnitWell Portfolio — Brand Command Center",
+  "description": "[dd-demo-toolkit:retail] The executive view: eight brands on one row each — digital revenue, checkout health, conversion, stores, AI impact, AI and cloud spend, data freshness — plus what's alerting right now and peak (Cyber 5) readiness.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 👑 KnitWell Portfolio — eight brands, one platform\nEvery brand on one row: revenue, checkout health, stores, AI impact and cost, side by side and on the same definitions. Click any brand to drill into the **Omnichannel Journey**, **AI Recommendations** or **Data, Delivery & Cost** dashboards.",
+        "background_color": "vivid_purple",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Digital revenue (est.)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront OR device_type:mobile_app}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.checkout.aov_usd{device_type:web_storefront OR device_type:mobile_app}",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o * v"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Completed digital orders",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront OR device_type:mobile_app}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Checkout success %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront OR device_type:mobile_app}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "sum:retail.checkout.failures_total{device_type:web_storefront OR device_type:mobile_app}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o / (o + f) * 100"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 99,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 95,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 95,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Revenue at risk (failed checkouts)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "sum:retail.checkout.failures_total{device_type:web_storefront OR device_type:mobile_app}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.checkout.aov_usd{device_type:web_storefront OR device_type:mobile_app}",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f * v"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 15000,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 5000,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 5000,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "AI-attributed revenue / hr",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "sum:retail.ai.rec_attributed_revenue_usd{device_type:rec_engine_node}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "v"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "AI + cloud spend / hr",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "sum:retail.ai_gateway.spend_usd_hourly{device_type:ai_gateway_node}",
+                "aggregator": "avg"
+              },
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "sum:retail.cloud.cost_usd_hourly{device_type:cloud_cost_feed}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a + c"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 10,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_table",
+        "title": "Brand scorecard (selected time window)",
+        "has_search_bar": "never",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront OR device_type:mobile_app} by {brand}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "sum:retail.checkout.failures_total{device_type:web_storefront OR device_type:mobile_app} by {brand}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.checkout.aov_usd{device_type:web_storefront OR device_type:mobile_app} by {brand}",
+                "aggregator": "avg"
+              },
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront} by {brand}",
+                "aggregator": "avg"
+              },
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.pos.transactions_total{device_type:pos_store_cluster} by {brand}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node} by {brand}",
+                "aggregator": "avg"
+              },
+              {
+                "data_source": "metrics",
+                "name": "g",
+                "query": "avg:retail.ai_gateway.spend_usd_hourly{device_type:ai_gateway_node} by {brand}",
+                "aggregator": "avg"
+              },
+              {
+                "data_source": "metrics",
+                "name": "k",
+                "query": "avg:retail.cloud.cost_usd_hourly{device_type:cloud_cost_feed} by {brand}",
+                "aggregator": "avg"
+              },
+              {
+                "data_source": "metrics",
+                "name": "d",
+                "query": "max:retail.data.freshness_min{device_type:data_pipeline} by {brand}",
+                "aggregator": "max"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o * v",
+                "alias": "Digital revenue $"
+              },
+              {
+                "formula": "o / (o + f) * 100",
+                "alias": "Checkout success %",
+                "conditional_formats": [
+                  {
+                    "comparator": ">=",
+                    "value": 99,
+                    "palette": "white_on_green"
+                  },
+                  {
+                    "comparator": ">=",
+                    "value": 95,
+                    "palette": "white_on_yellow"
+                  },
+                  {
+                    "comparator": "<",
+                    "value": 95,
+                    "palette": "white_on_red"
+                  }
+                ]
+              },
+              {
+                "formula": "c",
+                "alias": "Web conversion %",
+                "conditional_formats": [
+                  {
+                    "comparator": ">=",
+                    "value": 2.8,
+                    "palette": "white_on_green"
+                  },
+                  {
+                    "comparator": ">=",
+                    "value": 2.2,
+                    "palette": "white_on_yellow"
+                  },
+                  {
+                    "comparator": "<",
+                    "value": 2.2,
+                    "palette": "white_on_red"
+                  }
+                ]
+              },
+              {
+                "formula": "p",
+                "alias": "Store transactions"
+              },
+              {
+                "formula": "l",
+                "alias": "AI rec lift %",
+                "conditional_formats": [
+                  {
+                    "comparator": ">=",
+                    "value": 8,
+                    "palette": "white_on_green"
+                  },
+                  {
+                    "comparator": ">=",
+                    "value": 5,
+                    "palette": "white_on_yellow"
+                  },
+                  {
+                    "comparator": "<",
+                    "value": 5,
+                    "palette": "white_on_red"
+                  }
+                ]
+              },
+              {
+                "formula": "g",
+                "alias": "AI spend $/hr"
+              },
+              {
+                "formula": "k",
+                "alias": "Cloud $/hr"
+              },
+              {
+                "formula": "d",
+                "alias": "Worst feed age (min)",
+                "conditional_formats": [
+                  {
+                    "comparator": ">",
+                    "value": 20,
+                    "palette": "white_on_red"
+                  },
+                  {
+                    "comparator": ">",
+                    "value": 12,
+                    "palette": "white_on_yellow"
+                  },
+                  {
+                    "comparator": "<=",
+                    "value": 12,
+                    "palette": "white_on_green"
+                  }
+                ]
+              }
+            ],
+            "sort": {
+              "count": 8,
+              "order_by": [
+                {
+                  "type": "formula",
+                  "index": 0,
+                  "order": "desc"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 12,
+        "height": 6
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "What's alerting right now",
+        "query": "tag:(vertical:retail)",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "status,asc"
+      },
+      "layout": {
+        "x": 0,
+        "y": 10,
+        "width": 5,
+        "height": 5
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Digital revenue by brand (est. USD)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront OR device_type:mobile_app} by {brand}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.checkout.aov_usd{device_type:web_storefront OR device_type:mobile_app} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o * v",
+                "alias": "revenue"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 5,
+        "y": 10,
+        "width": 7,
+        "height": 5
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🦃 Peak readiness (Cyber 5)",
+        "background_color": "vivid_orange",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 15,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Live shopper sessions by channel",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "sum:retail.storefront.sessions_active{*} by {device_type}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "sessions"
+              }
+            ],
+            "display_type": "area"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 16,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Cloud peak scaling headroom (x baseline) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "avg:retail.cloud.peak_scaling_ratio{device_type:cloud_cost_feed} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p",
+                "alias": "x baseline"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 16,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Store POS terminal uptime % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "u",
+                "query": "avg:retail.pos.terminal_uptime_pct{device_type:pos_store_cluster} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "u",
+                "alias": "uptime %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 16,
+        "width": 4,
+        "height": 3
+      }
+    }
+  ]
+}

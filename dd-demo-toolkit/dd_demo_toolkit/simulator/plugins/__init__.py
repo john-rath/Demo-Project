@@ -1,9 +1,19 @@
 """
 Plugin system for SimulatorEngine to inject incidents and modify behavior.
+
+On-demand triggers: a plugin that calls ``trigger_requested(<key>)`` each tick
+can be fired immediately (no waiting on its idle timer) by creating
+``/cascade-state/trigger-<key>`` — e.g. ``make incident NAME=<key>`` or the
+retail storefront's /_demo page. ``incidents_auto()`` reports whether random
+auto-scheduling is on (env ``DD_DEMO_INCIDENT_MODE``: ``auto`` default, or
+``manual`` so incidents only ever run when triggered — the mode for live demos).
 """
 
+import os
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
+
+CASCADE_STATE_DIR = os.getenv("CASCADE_STATE_DIR", "/cascade-state")
 
 
 class IncidentPlugin(ABC):
@@ -41,6 +51,23 @@ class IncidentPlugin(ABC):
         Optional: Reset plugin state. Called when simulator is reset.
         """
         pass
+
+    @staticmethod
+    def trigger_requested(key: str, state_dir: Optional[str] = None) -> bool:
+        """Consume an on-demand trigger for ``key``: True (and the trigger file
+        is removed) if ``<state_dir>/trigger-<key>`` exists, else False."""
+        path = os.path.join(state_dir or CASCADE_STATE_DIR, f"trigger-{key}")
+        try:
+            os.remove(path)
+            return True
+        except OSError:
+            return False
+
+    @staticmethod
+    def incidents_auto() -> bool:
+        """False when DD_DEMO_INCIDENT_MODE=manual: never auto-start; run
+        incidents only when triggered."""
+        return os.getenv("DD_DEMO_INCIDENT_MODE", "auto").strip().lower() != "manual"
 
 
 __all__ = ["IncidentPlugin"]

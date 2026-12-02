@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KnitWell Storefront</title>
+  <script src="/config.js"></script>
+  <!-- Datadog Feature Flags browser SDK (OpenFeature), bundled at image build. -->
+  <script src="/ff.js"></script>
+  <!-- Datadog RUM Browser SDK (async loader, v5) with Session Replay. -->
+  <script>
+    (function (h, o, u, n, d) {
+      h = h[d] = h[d] || { q: [], onReady: function (c) { h.q.push(c); } };
+      d = o.createElement(u); d.async = 1;
+      d.src = 'https://www.datadoghq-browser-agent.com/' +
+        ((window.DD_RUM_CONFIG && window.DD_RUM_CONFIG.cdnRegion) || 'us1') + '/v5/datadog-rum.js';
+      n = o.getElementsByTagName(u)[0]; n.parentNode.insertBefore(d, n);
+    })(window, document, 'script', 0, 'DD_RUM');
+    window.DD_RUM.onReady(function () {
+      var c = window.DD_RUM_CONFIG || {};
+      if (!c.applicationId || !c.clientToken) {
+        console.warn('[storefront] RUM not configured — set DD_RUM_APPLICATION_ID and DD_CLIENT_TOKEN');
+        return;
+      }
+      window.DD_RUM.init({
+        applicationId: c.applicationId, clientToken: c.clientToken, site: c.site,
+        service: c.service, env: c.env, version: c.version,
+        sessionSampleRate: 100, sessionReplaySampleRate: 100,
+        trackUserInteractions: true, trackResources: true, trackLongTasks: true,
+        trackViewsManually: true, defaultPrivacyLevel: 'mask-user-input'
+      });
+    });
+  </script>
+  <style>
+    :root { --ink:#1c1c1e; --muted:#6b6b73; --line:#e6e3df; --bg:#faf8f5; --accent:#7a1f3d; --accent-ink:#fff; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family: Georgia, 'Times New Roman', serif; color:var(--ink); background:var(--bg); }
+    a { color:inherit; text-decoration:none; cursor:pointer; }
+    .topbar { display:flex; gap:4px; overflow-x:auto; padding:8px 16px; background:#111; }
+    .topbar a { color:#ccc; font:12px/1.2 system-ui, sans-serif; letter-spacing:.08em; text-transform:uppercase; padding:6px 10px; border-radius:3px; white-space:nowrap; }
+    .topbar a.active { background:#fff; color:#111; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:20px 32px; border-bottom:1px solid var(--line); background:#fff; }
+    header .logo { font-size:28px; letter-spacing:.12em; text-transform:uppercase; color:var(--accent); }
+    header nav { display:flex; gap:20px; font:14px system-ui, sans-serif; }
+    #go-cart { font:14px system-ui, sans-serif; border:1px solid var(--ink); padding:8px 14px; border-radius:20px; }
+    main { max-width:1120px; margin:0 auto; padding:28px 32px 64px; }
+    .hero { background:var(--accent); color:var(--accent-ink); padding:56px 48px; border-radius:6px; }
+    .hero h1 { margin:0 0 10px; font-size:44px; font-weight:normal; }
+    .hero p { margin:0; font:16px system-ui, sans-serif; opacity:.9; }
+    .cats { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:28px; }
+    .cat-link { background:#fff; border:1px solid var(--line); padding:28px 16px; text-align:center; border-radius:6px; font-size:18px; }
+    .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:20px; margin-top:20px; }
+    .product-card, .rec-card { background:#fff; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+    .swatch { height:180px; }
+    .product-card .meta, .rec-card .meta { padding:12px; font:14px system-ui, sans-serif; }
+    .price { color:var(--muted); margin-top:4px; }
+    .pdp { display:grid; grid-template-columns:1fr 1fr; gap:40px; }
+    .pdp .swatch { height:420px; border-radius:6px; }
+    .sizes { display:flex; gap:8px; margin:16px 0; }
+    .size { border:1px solid var(--ink); background:#fff; padding:8px 14px; font:14px system-ui; cursor:pointer; }
+    .size.sel { background:var(--ink); color:#fff; }
+    .btn { display:inline-block; background:var(--accent); color:var(--accent-ink); border:0; padding:14px 26px; font:15px system-ui; border-radius:3px; cursor:pointer; }
+    .btn.secondary { background:#fff; color:var(--ink); border:1px solid var(--ink); }
+    .btn.express { background:#111; color:#fff; }
+    .tag { display:inline-block; font:11px system-ui; padding:3px 8px; border-radius:10px; background:#eee; margin-top:6px; }
+    .tag.oos { background:#fde2e2; color:#8a1c1c; }
+    .banner { padding:14px 18px; border-radius:4px; margin:16px 0; font:14px system-ui; }
+    .banner.err { background:#fde2e2; color:#8a1c1c; }
+    .banner.ok { background:#e3f4e8; color:#1d5b31; }
+    table { width:100%; border-collapse:collapse; font:14px system-ui; background:#fff; }
+    td, th { padding:12px; border-bottom:1px solid var(--line); text-align:left; }
+    h2 { font-weight:normal; font-size:28px; }
+    .muted { color:var(--muted); font:14px system-ui; }
+  </style>
+</head>
+<body>
+  <div class="topbar" id="brands"></div>
+  <header>
+    <a class="logo" id="logo"></a>
+    <nav id="nav"></nav>
+    <a id="go-cart">Bag (0)</a>
+  </header>
+  <main id="app"></main>
+<script>
+const BRANDS = {
+  'ann-taylor':        { name: 'Ann Taylor',        accent: '#1f2a44', tag: 'Modern classics for work and beyond.' },
+  'loft':              { name: 'LOFT',              accent: '#b5523b', tag: 'Easy, feminine style for every day.' },
+  'talbots':           { name: 'Talbots',           accent: '#9b1b30', tag: 'Timeless style, made to last.' },
+  'chicos':            { name: "Chico's",           accent: '#5b2a6e', tag: 'Bold, artful and effortlessly you.' },
+  'whbm':              { name: 'White House Black Market', accent: '#111111', tag: 'Polished pieces, black and white and beyond.' },
+  'soma':              { name: 'Soma',              accent: '#6d8b74', tag: 'Intimates and sleepwear, impossibly soft.' },
+  'lane-bryant':       { name: 'Lane Bryant',       accent: '#a0285b', tag: 'Fashion and fit, sizes 10 to 40.' },
+  'haven-well-within': { name: 'Haven Well Within', accent: '#7c6a55', tag: 'Wellness and activewear, made to move.' },
+};
+const CATS = {
+  'soma': ['Bras', 'Sleepwear', 'Loungewear', 'Panties'],
+  'haven-well-within': ['Leggings', 'Tops', 'Outerwear', 'Wellness'],
+};
+const DEFAULT_CATS = ['Dresses', 'Tops', 'Pants', 'Jackets'];
+const NOUN = { Dresses: 'Dress', Tops: 'Top', Pants: 'Pant', Jackets: 'Jacket', Bras: 'Bra',
+  Sleepwear: 'Sleep Set', Loungewear: 'Lounge Set', Panties: 'Brief', Leggings: 'Legging',
+  Outerwear: 'Jacket', Wellness: 'Wellness Kit' };
+const ADJ = ['Linen-Blend', 'Stretch', 'Silky', 'Ponte', 'Cashmere-Blend', 'Pleated', 'Wrap', 'Relaxed'];
+const COLORS = ['#c9b8a6', '#3b4a63', '#d8a7a0', '#8a9a7b', '#2b2b2b', '#e8dccb', '#9c6b5a', '#5f6f86'];
+const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+
+const cart = [];
+const SHOPPER_ID = 'shopper-' + Math.random().toString(36).slice(2, 10);
+let session = { flags: {}, flagsInit: null };
+
+function rum(fn) { if (window.DD_RUM) window.DD_RUM.onReady(fn); }
+// Resolves once the CDN RUM SDK has loaded and init() has run (its onReady
+// callback is queued first). The flag provider must start AFTER this, or its
+// RUM hook finds no SDK and evaluations never reach RUM events.
+const rumReady = new Promise((resolve) => rum(resolve));
+function catsFor(b) { return CATS[b] || DEFAULT_CATS; }
+function slug(s) { return s.toLowerCase().replace(/[^a-z0-9]+/g, '-'); }
+function products(brand, cat) {
+  return ADJ.map((a, i) => ({
+    sku: `${slug(brand)}-${slug(cat)}-${i}`,
+    name: `${a} ${NOUN[cat] || cat}`,
+    price: 49 + ((i * 17 + cat.length * 7) % 90),
+    color: COLORS[(i + cat.length) % COLORS.length],
+  }));
+}
+function findProduct(brand, sku) {
+  for (const c of catsFor(brand)) { const p = products(brand, c).find(x => x.sku === sku); if (p) return [p, c]; }
+  return [null, null];
+}
+
+function go(path) { history.pushState({}, '', path); render(); }
+window.addEventListener('popstate', render);
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-href]');
+  if (a) { e.preventDefault(); go(a.getAttribute('data-href')); }
+});
+
+function chrome(brand) {
+  const b = BRANDS[brand];
+  document.documentElement.style.setProperty('--accent', b.accent);
+  document.title = `${b.name} — KnitWell Storefront`;
+  document.getElementById('brands').innerHTML = Object.entries(BRANDS).map(([k, v]) =>
+    `<a class="brand-link ${k === brand ? 'active' : ''}" data-brand="${k}" data-href="/${k}">${v.name}</a>`).join('');
+  const logo = document.getElementById('logo');
+  logo.textContent = b.name; logo.setAttribute('data-href', `/${brand}`);
+  document.getElementById('nav').innerHTML = catsFor(brand).map(c =>
+    `<a class="cat-link-nav" data-href="/${brand}/c/${slug(c)}">${c}</a>`).join('');
+  const bag = document.getElementById('go-cart');
+  bag.textContent = `Bag (${cart.length})`; bag.setAttribute('data-href', `/${brand}/cart`);
+}
+
+async function ensureFlags(brand) {
+  if (session.brand === brand) return;
+  session.brand = brand;
+  // Native Datadog Feature Flags: targetingKey buckets the shopper for the
+  // percentage rollout; `brand` is what the express-pay-v2 targeting rule uses.
+  const ctx = { targetingKey: SHOPPER_ID, brand, channel: 'web' };
+  const cfg = window.DD_RUM_CONFIG || {};
+  if (!session.flagsInit) session.flagsInit = rumReady.then(() => window.KWFlags.init(cfg, ctx));
+  else await window.KWFlags.setContext(ctx);
+  await session.flagsInit;
+  session.flags['express-pay-v2'] = await window.KWFlags.getBoolean('express-pay-v2', false);
+  rum(() => {
+    window.DD_RUM.setGlobalContextProperty('brand', brand);
+    window.DD_RUM.setGlobalContextProperty('channel', 'web');
+  });
+}
+
+function view(name, brand) {
+  rum(() => {
+    window.DD_RUM.startView({ name, context: { brand } });
+    // RUM keeps flag evaluations per view; re-evaluate (local, no network) so
+    // every view, and any error on it, carries express-pay-v2.
+    window.KWFlags.getBoolean('express-pay-v2', false);
+  });
+}
+
+async function render() {
+  const parts = location.pathname.split('/').filter(Boolean);
+  const brand = BRANDS[parts[0]] ? parts[0] : 'loft';
+  await ensureFlags(brand);
+  chrome(brand);
+  const app = document.getElementById('app');
+  const b = BRANDS[brand];
+
+  if (parts[1] === 'c') {
+    const cat = catsFor(brand).find(c => slug(c) === parts[2]) || catsFor(brand)[0];
+    view('category', brand);
+    app.innerHTML = `<h2>${cat}</h2><div class="grid">` + products(brand, cat).map(p =>
+      `<a class="product-card" data-href="/${brand}/p/${p.sku}"><div class="swatch" style="background:${p.color}"></div>
+       <div class="meta">${p.name}<div class="price">$${p.price}</div></div></a>`).join('') + '</div>';
+  } else if (parts[1] === 'p') {
+    const [p, cat] = findProduct(brand, parts[2]);
+    if (!p) return go(`/${brand}`);
+    view('product', brand);
+    app.innerHTML = `<div class="pdp"><div class="swatch" style="background:${p.color}"></div><div>
+      <div class="muted">${b.name} · ${cat}</div><h2>${p.name}</h2><div class="price">$${p.price}</div>
+      <div class="sizes" id="size-select">${SIZES.map(s => `<button class="size" data-size="${s}">${s}</button>`).join('')}</div>
+      <button class="btn" id="add-to-cart">Add to bag</button>
+      <p class="muted">Free shipping over $75 · Free returns in-store</p></div></div>
+      <h3 style="margin-top:40px;font-weight:normal">Complete the look <span class="muted">· picked for you by AI</span></h3>
+      <div class="grid" id="recs"><div class="muted">Finding pieces that go with this…</div></div>`;
+    let size = null;
+    app.querySelectorAll('.size').forEach(btn => btn.onclick = () => {
+      app.querySelectorAll('.size').forEach(x => x.classList.remove('sel')); btn.classList.add('sel'); size = btn.dataset.size;
+    });
+    document.getElementById('add-to-cart').onclick = () => {
+      cart.push({ ...p, size: size || 'M' });
+      rum(() => window.DD_RUM.addAction('add_to_cart', { brand, sku: p.sku, price: p.price, size: size || 'M' }));
+      go(`/${brand}/cart`);
+    };
+    loadRecs(brand, p, cat);
+  } else if (parts[1] === 'cart') {
+    view('cart', brand);
+    const total = cart.reduce((s, x) => s + x.price, 0);
+    app.innerHTML = `<h2>Your bag</h2>` + (cart.length ? `<table><tr><th>Item</th><th>Size</th><th>Price</th></tr>` +
+      cart.map(x => `<tr><td>${x.name}</td><td>${x.size}</td><td>$${x.price}</td></tr>`).join('') +
+      `<tr><th colspan="2">Total</th><th>$${total}</th></tr></table>
+      <p><a class="btn" id="checkout" data-href="/${brand}/checkout">Checkout</a>
+      <a class="btn secondary" id="continue-shopping" data-href="/${brand}">Keep shopping</a></p>`
+      : `<p class="muted">Your bag is empty.</p><a class="btn" id="continue-shopping" data-href="/${brand}">Shop ${b.name}</a>`);
+  } else if (parts[1] === 'checkout') {
+    view('checkout', brand);
+    const total = cart.reduce((s, x) => s + x.price, 0);
+    rum(() => window.DD_RUM.addAction('checkout_start', { brand, value: total, items: cart.length }));
+    const express = session.flags['express-pay-v2'];
+    app.innerHTML = `<h2>Checkout</h2><p class="muted">${cart.length} item(s) · $${total}</p>
+      <div id="result"></div>
+      ${express ? `<p><button class="btn express" id="pay-express">⚡ Express Pay — one tap</button></p><p class="muted">or</p>` : ''}
+      <p><button class="btn" id="pay-standard">Place order</button></p>`;
+    const pay = async (method) => {
+      rum(() => window.DD_RUM.addAction('place_order', { brand, method, value: total }));
+      const res = document.getElementById('result');
+      res.innerHTML = `<div class="banner">Processing…</div>`;
+      try {
+        const r = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ brand, method, total }) });
+        const data = await r.json();
+        if (!data.ok) throw Object.assign(new Error(`${data.error}: ${data.detail}`), { name: data.error });
+        rum(() => window.DD_RUM.addAction('order_completed', { brand, method, value: total, order_id: data.order_id }));
+        cart.length = 0;
+        go(`/${brand}/confirmation?order=${data.order_id}`);
+      } catch (err) {
+        rum(() => window.DD_RUM.addError(err, { brand, method, value: total, flag: 'express-pay-v2' }));
+        res.innerHTML = `<div class="banner err">Something went wrong with your payment. Please try again.</div>`;
+      }
+    };
+    if (express) document.getElementById('pay-express').onclick = () => pay('express');
+    document.getElementById('pay-standard').onclick = () => pay('standard');
+  } else if (parts[1] === 'confirmation') {
+    view('confirmation', brand);
+    const order = new URLSearchParams(location.search).get('order');
+    app.innerHTML = `<div class="banner ok">Thank you! Order <b id="order-id">${order}</b> is confirmed.</div>
+      <a class="btn secondary" id="continue-shopping" data-href="/${brand}">Keep shopping</a>`;
+  } else {
+    view('home', brand);
+    app.innerHTML = `<div class="hero"><h1>${b.name}</h1><p>${b.tag}</p></div>
+      <div class="cats">${catsFor(brand).map(c => `<a class="cat-link" data-href="/${brand}/c/${slug(c)}">${c}</a>`).join('')}</div>`;
+  }
+}
+
+// Everyday background noise every real storefront has: the AI recs widget
+// occasionally times out. It gives every shopper (control included) a non-zero
+// RUM error baseline, which canary statistics need: a control group with exactly
+// zero errors has zero variance and the guardrail analysis is "unreliable".
+const RECS_TIMEOUT_RATE = 0.06;
+
+async function loadRecs(brand, p, cat) {
+  let data;
+  if (Math.random() < RECS_TIMEOUT_RATE) {
+    rum(() => window.DD_RUM.addError(new Error('RecsTimeoutError: product-recommender did not respond within 800ms'),
+      { brand, anchor: p.sku, component: 'complete-the-look' }));
+    const el = document.getElementById('recs');
+    if (el) el.innerHTML = '<div class="muted">Recommendations are unavailable right now.</div>';
+    return;
+  }
+  try { data = await (await fetch(`/api/recs?brand=${brand}&sku=${p.sku}`)).json(); } catch (e) { return; }
+  const others = catsFor(brand).filter(c => c !== cat);
+  const el = document.getElementById('recs');
+  if (!el) return;
+  const oos = data.items.filter(i => !i.in_stock).length;
+  rum(() => window.DD_RUM.addAction('recommendations_shown', { brand, anchor: p.sku, out_of_stock: oos, model: data.model }));
+  el.innerHTML = data.items.map((it, i) => {
+    const rc = others[i % others.length]; const rp = products(brand, rc)[(i * 3 + 1) % ADJ.length];
+    return `<a class="rec-card" data-sku="${rp.sku}" data-instock="${it.in_stock}" data-href="/${brand}/p/${rp.sku}">
+      <div class="swatch" style="background:${rp.color}"></div><div class="meta">${rp.name}<div class="price">$${rp.price}</div>
+      <span class="tag ${it.in_stock ? '' : 'oos'}">${it.in_stock ? 'In stock in your size' : 'Out of stock in your size'}</span></div></a>`;
+  }).join('');
+  el.querySelectorAll('.rec-card').forEach(card => card.addEventListener('click', () => {
+    rum(() => window.DD_RUM.addAction('rec_click', { brand, sku: card.dataset.sku, in_stock: card.dataset.instock === 'true' }));
+  }, true));
+}
+
+rum(() => {
+  const tiers = ['Insider', 'Insider Plus', 'Classic Rewards', 'Love Soma Rewards'];
+  const id = SHOPPER_ID.slice(8);
+  window.DD_RUM.setUser({ id: SHOPPER_ID, name: `Shopper ${id.slice(0, 4).toUpperCase()}`,
+    email: `${SHOPPER_ID}@example.com`, loyalty_tier: tiers[Math.floor(Math.random() * tiers.length)] });
+});
+render();
+</script>
+</body>
+</html>

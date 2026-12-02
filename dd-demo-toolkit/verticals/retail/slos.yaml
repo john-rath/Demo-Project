@@ -1,0 +1,53 @@
+# Retail SLOs — the leadership view. Count-based (`.as_count()` on numerator
+# and denominator) per STYLE_GUIDE §6, off the retail.* counters the simulator
+# emits. Each SLO has an aligned monitor in monitors.yaml.
+
+slos:
+
+  - name: "Retail Web Checkout Success ≥ 99%"
+    description: "Of every web checkout attempt across all eight brands, at least 99% must complete over a rolling 30-day window. This is the revenue promise; the express-pay flag rollout is what burns it."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.checkout.orders_total{device_type:web_storefront}.as_count()"
+      denominator: "sum:retail.checkout.orders_total{device_type:web_storefront}.as_count() + sum:retail.checkout.failures_total{device_type:web_storefront}.as_count()"
+    tags:
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+
+  - name: "Retail App Checkout Success ≥ 99%"
+    description: "Of every mobile-app checkout attempt across all eight brands, at least 99% must complete over a rolling 30-day window."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.checkout.orders_total{device_type:mobile_app}.as_count()"
+      denominator: "sum:retail.checkout.orders_total{device_type:mobile_app}.as_count() + sum:retail.checkout.failures_total{device_type:mobile_app}.as_count()"
+    tags:
+      - "team:mobile-engineering"
+      - "incident_domain:checkout-release"
+
+  - name: "Checkout Service Availability ≥ 99.5%"
+    description: "checkout-service requests that succeed, across every brand and channel, over a rolling 30-day window."
+    type: metric
+    target: 99.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.app.requests_total{service_name:checkout-service}.as_count() - sum:retail.app.errors_total{service_name:checkout-service}.as_count()"
+      denominator: "sum:retail.app.requests_total{service_name:checkout-service}.as_count()"
+    tags:
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+
+  - name: "AI Gateway Requests Within Policy ≥ 97%"
+    description: "Share of AI gateway requests that pass policy (not blocked for prompt injection, PII or abuse) over 30 days. A falling number means abuse or a misconfigured guardrail."
+    type: metric
+    target: 97.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node}.as_count() - sum:retail.ai_gateway.policy_blocks_total{device_type:ai_gateway_node}.as_count()"
+      denominator: "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node}.as_count()"
+    tags:
+      - "team:ai-platform"
+      - "incident_domain:ai-governance"

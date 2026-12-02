@@ -1,0 +1,122 @@
+# Retail — Service Catalog entries for the shared commerce platform behind all
+# eight brands. Ownership maps to the teams the KWG onsite wants in the room
+# (frontend / backend engineering, POS, AI platform, data, product). Tags stay
+# in the existing keyspace (vertical / dd-demo-toolkit auto-injected; team /
+# incident_domain values only).
+
+services:
+
+  - dd-service: storefront-bff
+    display-name: "Storefront BFF (web)"
+    description: "Headless web storefront backend shared by all eight brand sites: search, PDP, cart. Calls the product recommender, inventory availability and checkout."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "incident_domain:checkout-release"
+
+  - dd-service: mobile-bff
+    display-name: "Mobile BFF (iOS + Android)"
+    description: "Backend-for-frontend for the brand mobile apps: home feed, cart, checkout handoff."
+    owner: "Mobile Engineering"
+    tier: "Tier 1"
+    languages: ["go"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:mobile-engineering"
+
+  - dd-service: checkout-service
+    display-name: "Checkout Service"
+    description: "Cart-to-order checkout for every brand, including the express-pay flow gated by the express-pay-v2 feature flag."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+
+  - dd-service: payment-orchestrator
+    display-name: "Payment Orchestrator"
+    description: "Payment authorization, tokenization and wallet routing for web, app, store POS and cross-border orders."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["go"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+
+  - dd-service: inventory-availability-api
+    display-name: "Inventory Availability API"
+    description: "Real-time store and DC inventory availability for ship-to-home and buy-online-pickup-in-store."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["go"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+
+  - dd-service: order-management-service
+    display-name: "Order Management Service"
+    description: "Order creation, fulfillment routing and split shipments across DCs and stores."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["dotnet"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+
+  - dd-service: pos-store-gateway
+    display-name: "Store POS Gateway"
+    description: "Gateway between ~3,000 stores' POS and the platform: transactions, returns, and store-to-OMS inventory sync."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["dotnet"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+
+  - dd-service: product-recommendation-service
+    display-name: "Product Recommender"
+    description: "LLM-generated product recommendations (complete the look, size/fit, gifting) per brand. Evaluated continuously in LLM Observability (ml_app product-recommender)."
+    owner: "AI Platform"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:ai-platform"
+      - "incident_domain:ai-recommendation-quality"
+
+  - dd-service: ai-gateway
+    display-name: "AI Gateway"
+    description: "Single front door for every model call: routing, caching, per-brand spend limits, PII redaction and prompt-injection guardrails."
+    owner: "AI Platform"
+    tier: "Tier 1"
+    languages: ["go"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:ai-platform"
+      - "incident_domain:ai-governance"
+
+  - dd-service: loyalty-api
+    display-name: "Loyalty API"
+    description: "Cross-brand loyalty profile, points and offers."
+    owner: "Backend Engineering"
+    tier: "Tier 2"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"

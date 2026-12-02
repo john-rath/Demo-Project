@@ -1,0 +1,117 @@
+# Retail close-the-loop workflows: one per live incident. Each is triggered by
+# its cascade's monitors (by tag, STYLE_GUIDE §7.3), gathers context, decides,
+# acts, and notifies.
+#
+# The express-pay rollback is NOT a workflow step: Datadog Feature Flags' canary
+# guardrail ([RUM] Error count → ABORT) stops the rollout natively; its workflow
+# only gathers evidence and notifies.
+#
+# READ BEFORE DEMOING (WORKFLOW_ACTIONS.md): only the verified step types
+# (datadog_query, condition, slack_message) map to real actions. The remaining
+# "act" steps (recommender fallback, AAP blocking rule) use
+# action types that aren't in the verified catalog, so they deploy as no-ops:
+# the workflow is created, wired and published, but those steps don't execute
+# until a real action ID + connection is bound in the UI. Slack steps also need
+# a Slack connection bound before they send. No `connection_label:` on purpose
+# (rule 5). These workflows are the design artifact showing exactly how the
+# loop closes; the live signals come from the simulator plugins.
+
+workflows:
+  - name: "[Retail] Express-Pay Canary Regression — Evidence & Notify"
+    description: "Datadog Feature Flags' canary guardrail aborts express-pay-v2 natively. When web checkout failures breach 10%, gather the failure and rollout evidence and notify checkout on-call with the RCA notebook."
+    trigger:
+      type: monitor
+      monitor_tags: ["incident_domain:checkout-release", "signal_chain:2-leading-indicator"]
+    steps:
+      - name: gather_checkout_failures
+        type: datadog_query
+        description: "Pull the current web checkout failure rate per brand: the symptom that fired."
+        parameters:
+          query: "sum(last_5m):sum:retail.checkout.failures_total{device_type:web_storefront} by {brand}.as_count()"
+      - name: gather_flag_rollout
+        type: datadog_query
+        description: "Pull the express-pay-v2 exposure per brand, as reported by the Datadog canary."
+        parameters:
+          query: "max(last_15m):max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline} by {brand}"
+      - name: notify_checkout_team
+        type: slack_message
+        description: "Tell the checkout team what fired, what the canary did, and where the RCA is."
+        parameters:
+          channel: "#checkout-oncall"
+          message: "🚩 express-pay-v2 canary regression: web checkout failures spiked during the rollout ({{steps.gather_checkout_failures.result}}). Datadog Feature Flags' [RUM] Error count guardrail aborts the canary automatically; exposure now {{steps.gather_flag_rollout.result}}%. RCA: LOFT Web Checkout Regression notebook."
+    tags:
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+      - "workflow-type:notification"
+
+  - name: "[Retail] Recommender Fallback on Stale Inventory Feed"
+    description: "When AI recommendations go out of stock because a brand's inventory feed is stale, switch that brand's recommender to curated best-sellers until the feed recovers, and notify data and AI teams. Fallback step is a no-op until bound."
+    trigger:
+      type: monitor
+      monitor_tags: ["incident_domain:data-quality", "signal_chain:2-leading-indicator"]
+    steps:
+      - name: gather_out_of_stock_share
+        type: datadog_query
+        description: "Pull the out-of-stock share of recommendations per brand."
+        parameters:
+          query: "avg(last_5m):avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node} by {brand}"
+      - name: gather_feed_freshness
+        type: datadog_query
+        description: "Pull inventory-feed freshness per brand: the grounding data."
+        parameters:
+          query: "max(last_10m):max:retail.data.freshness_min{device_type:data_pipeline,device_model:inventory-feed} by {brand}"
+      - name: decide_fallback
+        type: condition
+        description: "Only fall back when the inventory feed is over its freshness SLO."
+        parameters:
+          condition: "{{steps.gather_feed_freshness.result}} > 20"
+      - name: switch_to_curated_recs
+        type: http_request   # UNVERIFIED action id -> no-op until bound
+        description: "Call the recommender admin API to serve curated best-sellers for the affected brand."
+        parameters:
+          method: "POST"
+          url: "https://recs.knitwell.demo/admin/fallback"
+          body: "{\"mode\": \"curated_best_sellers\", \"reason\": \"inventory-feed stale\"}"
+      - name: notify_data_and_ai
+        type: slack_message
+        description: "Tell data engineering and AI platform what happened and what was switched."
+        parameters:
+          channel: "#ai-platform"
+          message: "📦 Recommender switched to curated best-sellers: inventory feed {{steps.gather_feed_freshness.result}} min stale, {{steps.gather_out_of_stock_share.result}}% of recs out of stock. Data engineering: backfill inventory-feed. RCA notebook: Talbots AI Recs Regression."
+    tags:
+      - "team:ai-platform"
+      - "incident_domain:data-quality"
+      - "workflow-type:auto-remediation"
+
+  - name: "[Retail] Block Card-Testing Attack at the Edge"
+    description: "On a card-testing attack against a brand's checkout, turn on the App & API Protection blocking rule for the attacking IPs, confirm declines are falling, and alert security. Blocking step is a no-op until an AAP action is bound."
+    trigger:
+      type: monitor
+      monitor_tags: ["incident_domain:fraud-security", "signal_chain:1-root-cause"]
+    steps:
+      - name: gather_card_testing
+        type: datadog_query
+        description: "Pull card-testing attempts per brand."
+        parameters:
+          query: "sum(last_5m):sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node} by {brand}.as_count()"
+      - name: enable_blocking_rule
+        type: aap_block_ips   # UNVERIFIED action id -> no-op until bound
+        description: "Enable the App & API Protection blocking rule for the card-testing IP set on the attacked brand."
+        parameters:
+          rule: "card-testing-checkout"
+          duration: "24h"
+      - name: verify_declines
+        type: datadog_query
+        description: "Confirm payment declines are falling after the block."
+        parameters:
+          query: "avg(last_5m):avg:retail.security.payment_decline_pct{device_type:waf_edge_node} by {brand}"
+      - name: notify_security
+        type: slack_message
+        description: "Alert security with the attack size and the block result."
+        parameters:
+          channel: "#security-oncall"
+          message: "🚨 Card-testing attack blocked at the edge: {{steps.gather_card_testing.result}} attempts in 5m. Declines now {{steps.verify_declines.result}}%. Review blocked IPs in App & API Protection."
+    tags:
+      - "team:security"
+      - "incident_domain:fraud-security"
+      - "workflow-type:auto-remediation"

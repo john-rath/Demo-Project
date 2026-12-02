@@ -1,0 +1,908 @@
+{
+  "title": "Retail — Omnichannel Journey (All Brands)",
+  "description": "[dd-demo-toolkit:retail] One view of the shopper journey across all eight KnitWell brands and every channel: web, mobile app and store POS, from storefront to checkout to fulfillment, with the change and APM lenses beside the business KPIs. Filter by brand/region. Driven by retail.* metrics (make up).",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "region",
+      "prefix": "region",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🛍️ Omnichannel Journey — every brand, every channel\nBrowse → cart → checkout → fulfillment for **web, app and store POS**. Business KPIs on top, the change lens (flags, deploys) and the APM lens underneath, so one incident reads the same way to engineering, product and analytics.",
+        "background_color": "vivid_blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Completed orders (digital)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "sum:retail.checkout.orders_total{device_type:mobile_app,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o + a"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Web checkout success %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "sum:retail.checkout.failures_total{device_type:web_storefront,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o / (o + f) * 100"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 99,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 95,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 95,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Web conversion %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 2.8,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 2.2,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 2.2,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "App conversion %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.storefront.conversion_rate_pct{device_type:mobile_app,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 2.3,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 1.8,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 1.8,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Store POS transactions",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "t",
+                "query": "sum:retail.pos.transactions_total{device_type:pos_store_cluster,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "t"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Avg order value",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.checkout.aov_usd{device_type:web_storefront,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "v"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 10,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 💳 Digital checkout — which brand, which channel?",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Web checkout failure rate % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "sum:retail.checkout.failures_total{device_type:web_storefront,$brand,$region} by {brand}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{device_type:web_storefront,$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f / (o + f) * 100",
+                "alias": "failure %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 10",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Web conversion % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "conversion %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 2.2",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 5,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Completed orders by channel",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:retail.checkout.orders_total{$brand,$region} by {device_type}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o",
+                "alias": "orders"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 8,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Page load (LCP, ms) by brand — web",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:retail.storefront.lcp_ms{device_type:web_storefront,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l",
+                "alias": "LCP ms"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 2500",
+            "display_type": "error dashed",
+            "label": "needs improvement"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 8,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Checkout failures by brand + channel",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "sum:retail.checkout.failures_total{$brand,$region} by {brand,device_type}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f",
+                "limit": {
+                  "count": 8,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 11,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Cart abandonment % by brand — web",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:retail.storefront.cart_abandonment_pct{device_type:web_storefront,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "alias": "abandonment %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 11,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🚩 Change + APM lens — what changed, and where did it break?",
+        "background_color": "vivid_orange",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 14,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "express-pay-v2 flag rollout % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "r",
+                "alias": "rollout %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 15,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "checkout-service + payment-orchestrator error %",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "ce",
+                "query": "sum:retail.app.errors_total{service_name:checkout-service}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "cr",
+                "query": "sum:retail.app.requests_total{service_name:checkout-service}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "pe",
+                "query": "sum:retail.app.errors_total{service_name:payment-orchestrator}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "pr",
+                "query": "sum:retail.app.requests_total{service_name:payment-orchestrator}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "ce / cr * 100",
+                "alias": "checkout-service"
+              },
+              {
+                "formula": "pe / pr * 100",
+                "alias": "payment-orchestrator"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 15,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Service latency (avg ms)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:retail.app.latency_ms{service_name:checkout-service OR service_name:payment-orchestrator OR service_name:storefront-bff} by {service_name}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l",
+                "alias": "latency ms"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 15,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🏬 Store POS + fulfillment",
+        "background_color": "white",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 18,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "POS transactions by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "t",
+                "query": "sum:retail.pos.transactions_total{device_type:pos_store_cluster,$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "t",
+                "alias": "transactions"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "POS payment authorization (ms) by region",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:retail.pos.payment_auth_latency_ms{device_type:pos_store_cluster,$brand,$region} by {region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "m",
+                "query": "max:retail.pos.payment_auth_latency_ms{device_type:pos_store_cluster,$brand,$region} by {region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "alias": "avg"
+              },
+              {
+                "formula": "m",
+                "alias": "max"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 650",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Terminal uptime % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "u",
+                "query": "avg:retail.pos.terminal_uptime_pct{device_type:pos_store_cluster,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "u",
+                "alias": "uptime %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "BOPIS ready on time % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "avg:retail.pos.bopis_ready_on_time_pct{device_type:pos_store_cluster,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "b",
+                "alias": "on time %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 22,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Store-to-OMS inventory sync lag (s)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "max:retail.pos.store_sync_lag_sec{device_type:pos_store_cluster,$brand,$region} by {region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "sync lag s"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 80",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 22,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Fulfillment SLA % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "avg:retail.oms.fulfillment_sla_pct{device_type:oms_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "SLA %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 22,
+        "width": 4,
+        "height": 3
+      }
+    }
+  ]
+}

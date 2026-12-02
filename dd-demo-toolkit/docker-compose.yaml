@@ -1054,6 +1054,85 @@ services:
     profiles:
       - mock-app
 
+  # ===================================================================
+  # Retail vertical — real RUM-instrumented KnitWell storefront + shopper
+  # traffic (profile: retail-storefront, on via DD_DEMO_RETAIL_STOREFRONT=true).
+  # The storefront reads the retail plugins' live phase from cascade-state so
+  # genuine RUM sessions show the same incidents the simulator emits.
+  # ===================================================================
+  retail-storefront:
+    build: {context: ./docker/knitwell_storefront, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-storefront
+    ports:
+      - "8810:8080"
+    environment:
+      # RUM browser SDK credentials, resolved by `op run`. Empty → RUM dormant.
+      - DD_RUM_APPLICATION_ID=${DD_RUM_APPLICATION_ID:-}
+      - DD_CLIENT_TOKEN=${DD_CLIENT_TOKEN:-}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_SERVICE=knitwell-storefront
+      - DD_ENV=demo
+      - DD_VERSION=2026.12.0
+    volumes:
+      - cascade-state:/cascade-state   # rw: /_demo writes trigger files
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-flag-controller:
+    # Provisions the real Datadog Feature Flag `express-pay-v2` and moves its
+    # rollout (via the Feature Flags API) in step with the express-pay plugin.
+    build: {context: ./docker/knitwell_storefront, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-flag-controller
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - FLAG_ENV=demo
+      - FLAG_MODE=${RETAIL_FLAG_MODE:-scripted}   # canary = Datadog-driven rollout with auto-abort guardrail
+    volumes:
+      - cascade-state:/cascade-state   # rw: publishes retail-flag-live.json
+    command: ["python", "flag_controller.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-shopper-traffic:
+    # Same Playwright image as rum-traffic-generator; only the script differs.
+    build: {context: ./docker/traffic_generator, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-shopper-traffic
+    depends_on:
+      retail-storefront: {condition: service_started}
+    environment:
+      - STOREFRONT_URL=http://retail-storefront:8080
+      - SESSION_GAP_SEC=2
+      - SHOPPER_WORKERS=4
+    volumes:
+      - ./docker/knitwell_storefront/shopper.py:/app/shopper.py:ro
+      - cascade-state:/cascade-state:ro
+    command: ["python", "shopper.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-recs-experiment:
+    # Same image as llm-experiment (EY); runs the KnitWell recommender
+    # model/prompt experiments instead. Mounted so script edits need no build.
+    build: {context: ./data_obs/llm_experiments, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-recs-experiment
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - EXPERIMENT_INTERVAL_SEC=300
+    volumes:
+      - ./data_obs/llm_experiments/product_recommender_experiment.py:/app/product_recommender_experiment.py:ro
+    command: ["python", "product_recommender_experiment.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
 volumes:
   sensing-pgdata: {}
   # Ephemeral volume shared between simulator and authorization-db-worker.

@@ -1,0 +1,576 @@
+{
+  "title": "Retail — Security in the AI Era",
+  "description": "[dd-demo-toolkit:retail] Threats against the storefronts and the AI layer, per brand: bots, credential stuffing, card testing on checkout, what the edge blocked, payment declines, and AI Guard at the gateway (prompt injection, PII redaction, policy blocks). In production these come from App & API Protection and AI Guard on the same tracers and gateway that feed the journey dashboards.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🛡️ Security in the AI Era — same agents, same platform\nThe APM tracers already on checkout and the AI gateway in front of every model call double as the security sensors: **App & API Protection** for bots, credential stuffing and card testing; **AI Guard** for prompt injection and data leakage. No second agent, no second tool.",
+        "background_color": "vivid_purple",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Requests blocked",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "sum:retail.security.blocked_requests_total{device_type:waf_edge_node,$brand}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "b"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Card-testing attempts",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node,$brand}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 6000,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 2000,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 2000,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Bot share of traffic %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "sum:retail.security.bot_requests_total{device_type:waf_edge_node,$brand}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.security.requests_inspected_total{device_type:waf_edge_node,$brand}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "b / r * 100"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 20,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 8,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 8,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Credential-stuffing attempts",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "sum:retail.security.credential_stuffing_attempts_total{device_type:waf_edge_node,$brand}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Prompt injections stopped (AI Guard)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.ai_gateway.prompt_injection_attempts_total{device_type:ai_gateway_node,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "PII redactions (AI Guard)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.ai_gateway.pii_redactions_total{device_type:ai_gateway_node,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "r"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 10,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 💳 Checkout fraud — card testing and bots",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Card-testing attempts by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node,$brand} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "card tests"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Payment decline % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "d",
+                "query": "avg:retail.security.payment_decline_pct{device_type:waf_edge_node,$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "d",
+                "alias": "decline %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 8",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 5,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Attack traffic vs blocked (all brands)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node,$brand}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "sum:retail.security.bot_requests_total{device_type:waf_edge_node,$brand}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "k",
+                "query": "sum:retail.security.blocked_requests_total{device_type:waf_edge_node,$brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c + b",
+                "alias": "attack + bot traffic"
+              },
+              {
+                "formula": "k",
+                "alias": "blocked"
+              }
+            ],
+            "display_type": "area"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 8,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Bot share of traffic % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "sum:retail.security.bot_requests_total{device_type:waf_edge_node,$brand} by {brand}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.security.requests_inspected_total{device_type:waf_edge_node,$brand} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "b / r * 100",
+                "alias": "bot %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 8,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🤖 AI Guard — the model layer",
+        "background_color": "vivid_orange",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 11,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Prompt-injection attempts by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.ai_gateway.prompt_injection_attempts_total{device_type:ai_gateway_node,$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p",
+                "alias": "prompt injections"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 12,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "PII redactions by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.ai_gateway.pii_redactions_total{device_type:ai_gateway_node,$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "r",
+                "alias": "PII redactions"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 12,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Policy blocks by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.ai_gateway.policy_blocks_total{device_type:ai_gateway_node,$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p",
+                "alias": "policy blocks"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 12,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Security monitors",
+        "query": "tag:(vertical:retail AND incident_domain:fraud-security)",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "status,asc"
+      },
+      "layout": {
+        "x": 0,
+        "y": 15,
+        "width": 12,
+        "height": 3
+      }
+    }
+  ]
+}

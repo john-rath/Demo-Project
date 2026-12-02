@@ -885,6 +885,22 @@ per service, prefer **rate-based** app-error monitors
 (`sum:errors / sum:requests * 100`) over absolute counts, and remember
 `app.*` metrics carry only `service_name` (no `region`) — don't `by {region}`.
 
+### 9.8 Plugins that hand state to a sidecar write to `/cascade-state` — the image must own it
+
+Plugins that drive a real container (identity-proxy heap leak, the DBM worker,
+the retail storefront) publish a phase file on the shared `cascade-state`
+volume. The simulator runs as uid 1000 (`simulator`), but until 2026-12-02 the
+image never created `/cascade-state`, so Docker created the named volume
+**root-owned** and every plugin write failed silently (`Permission denied`,
+swallowed at debug level). The sidecar just saw "normal" forever.
+
+Fixed in the `Dockerfile` (`mkdir -p /cascade-state && chown simulator`), which
+makes a *fresh* volume inherit the right owner. A volume created before the fix
+keeps root ownership. Repair it once:
+`docker run --rm --user root -v dd-demo-toolkit_cascade-state:/cascade-state --entrypoint chown dd-demo-toolkit-simulator:latest 1000:1000 /cascade-state`.
+Write state files atomically (`tmp` + `os.replace`) and no-op when the
+directory is absent so tests stay hermetic.
+
 ---
 
 ## 10. Sub-vertical overlay rules

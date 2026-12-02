@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KnitWell Demo Control</title>
+  <style>
+    body { margin:0; font:15px/1.4 system-ui, sans-serif; background:#0f1115; color:#e8e8ea; }
+    main { max-width:880px; margin:0 auto; padding:32px 16px; }
+    h1 { font-weight:600; font-size:22px; margin:0 0 4px; }
+    .muted { color:#9a9aa3; font-size:13px; }
+    .card { background:#181b22; border:1px solid #2a2e38; border-radius:8px; padding:18px; margin-top:16px;
+            display:flex; align-items:center; justify-content:space-between; gap:16px; }
+    .phase { font:12px ui-monospace, monospace; padding:4px 10px; border-radius:12px; background:#2a2e38; }
+    .phase.active { background:#5b1f1f; color:#ffb4b4; }
+    button { background:#632ca6; color:#fff; border:0; border-radius:6px; padding:10px 16px; font:14px system-ui; cursor:pointer; }
+    button:disabled { opacity:.5; cursor:default; }
+    a { color:#b79cff; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>KnitWell demo control</h1>
+  <div class="muted">Fire any incident now. It starts on the next simulator tick (≤15s) and runs about 9 minutes.
+    Shopper traffic shifts toward the affected brand while it runs. <a href="/loft">Open the storefront →</a></div>
+  <div id="list"></div>
+</main>
+<script>
+async function refresh() {
+  const s = await (await fetch('/api/demo/status')).json();
+  document.getElementById('list').innerHTML = Object.entries(s).map(([k, v]) => {
+    const phase = v.phase || 'normal';
+    const extra = v.flag_rollout_pct !== undefined ? ` · flag ${v.flag_rollout_pct}%` : '';
+    return `<div class="card"><div><div>${v.title}</div>
+      <span class="phase ${phase === 'normal' ? '' : 'active'}">${phase}${extra}</span></div>
+      <button data-key="${k}" ${phase === 'normal' ? '' : 'disabled'}>${phase === 'normal' ? 'Trigger now' : 'Running…'}</button></div>`;
+  }).join('');
+  document.querySelectorAll('button[data-key]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Triggered';
+    await fetch(`/api/demo/trigger/${b.dataset.key}`, { method: 'POST' });
+  });
+}
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

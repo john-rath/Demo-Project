@@ -1,0 +1,498 @@
+# Retail notebook — the RCA arc the express-pay plugin choreographs: a feature
+# flag rolls a new express-pay checkout to LOFT web during peak; checkout
+# failures climb on LOFT web only; conversion and orders follow; the flag is
+# rolled back. The walk goes symptom → isolate (brand, channel) → APM → change,
+# and closes with a business-impact section.
+
+notebooks:
+
+  - id: "retail-loft-checkout-flag-rca"
+    name: "🛍️ LOFT Web Checkout Regression — RCA (flag → checkout → revenue)"
+    type: investigation
+    description: "LOFT web conversion drop traced to the express-pay-v2 feature-flag rollout. Walk: conversion drop → isolate to LOFT web (not app, not POS, not other brands) → checkout failure rate → checkout-service errors in APM → flag rollout timing → rollback. Closes with revenue impact."
+    time_range: "1h"
+    tags:
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+    cells:
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              # LOFT Web Checkout Regression — RCA
+
+              **Symptom:** the *Storefront Conversion Rate Drop* monitor fired for
+              **LOFT** during peak. Marketing says traffic is normal.
+
+              **Old workflow:** the brand team spots the revenue dip in the next
+              morning's report, files a ticket, and web, payments, and the release
+              team each check their own tool. Hours to days, with the revenue gone.
+
+              **New workflow:** every brand, channel, service, and change is on one
+              platform. This notebook walks from the business symptom to the change
+              that caused it in a few minutes.
+
+              ---
+              ## Step 1 — Confirm the symptom: which brand?
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "conv"
+                    query: "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront} by {brand}"
+                formulas:
+                  - formula: "conv"
+                    alias: "web conversion %"
+                display_type: "line"
+            markers:
+              - value: "y = 2.2"
+                display_type: "error dashed"
+                label: "alert"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              Only **LOFT** drops. The other seven brands share the same storefront
+              platform, checkout service and payment stack, and they're flat. So
+              this isn't a platform-wide outage.
+
+              ## Step 2 — Which channel? Web vs app vs store
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "conv"
+                    query: "avg:retail.storefront.conversion_rate_pct{brand:loft} by {device_type}"
+                formulas:
+                  - formula: "conv"
+                    alias: "LOFT conversion % by channel"
+                display_type: "line"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "pos"
+                    query: "sum:retail.pos.transactions_total{device_type:pos_store_cluster,brand:loft}.as_count()"
+                formulas:
+                  - formula: "pos"
+                    alias: "LOFT store POS transactions"
+                display_type: "bars"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              The **LOFT app** and **LOFT stores** are fine. Only **LOFT web** is down.
+              That rules out the brand's catalog, pricing, and inventory data (the
+              app and stores read the same feeds) and points at something specific
+              to the web checkout path.
+
+              ## Step 3 — Is it checkout?
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "f"
+                    query: "sum:retail.checkout.failures_total{device_type:web_storefront} by {brand}.as_count()"
+                  - data_source: "metrics"
+                    name: "o"
+                    query: "sum:retail.checkout.orders_total{device_type:web_storefront} by {brand}.as_count()"
+                formulas:
+                  - formula: "f / (o + f) * 100"
+                    alias: "web checkout failure %"
+                display_type: "line"
+            markers:
+              - value: "y = 10"
+                display_type: "error dashed"
+                label: "alert"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              LOFT web checkout failures climb from ~1% to **~35%**, and they start
+              **before** conversion moves. That ordering is the tell: shoppers who
+              fail at payment abandon, and conversion follows.
+
+              ## Step 4 — Where in the stack? (APM)
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "ce"
+                    query: "sum:retail.app.errors_total{service_name:checkout-service}.as_count()"
+                  - data_source: "metrics"
+                    name: "cr"
+                    query: "sum:retail.app.requests_total{service_name:checkout-service}.as_count()"
+                  - data_source: "metrics"
+                    name: "pe"
+                    query: "sum:retail.app.errors_total{service_name:payment-orchestrator}.as_count()"
+                  - data_source: "metrics"
+                    name: "pr"
+                    query: "sum:retail.app.requests_total{service_name:payment-orchestrator}.as_count()"
+                formulas:
+                  - formula: "ce / cr * 100"
+                    alias: "checkout-service error %"
+                  - formula: "pe / pr * 100"
+                    alias: "payment-orchestrator error %"
+                display_type: "bars"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              `checkout-service` errors spike and `payment-orchestrator` follows
+              downstream. In APM, filter `service:checkout-service` and split by
+              `resource_name`: the errors sit on **POST /api/checkout/express-pay**,
+              the new flow.
+
+              ## Step 5 — What changed?
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "r"
+                    query: "max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline} by {brand}"
+                formulas:
+                  - formula: "r"
+                    alias: "express-pay-v2 rollout %"
+                display_type: "line"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              The **express-pay-v2** flag started rolling out to **LOFT only**,
+              about two minutes before checkout failures began. It's the only change
+              on LOFT in the window, and no other brand got it.
+
+              It's a real **Datadog Feature Flag**: open *Feature Flags →
+              express-pay-v2 → demo* to see the LOFT targeting rule and the rollout
+              history. In RUM, filter the KnitWell Storefront errors by
+              `@feature_flags.express-pay-v2:on`: every express-pay error is on a
+              flagged session, and the `off` sessions check out normally.
+
+              ## Step 6 — Rule out the look-alikes
+
+              | Hypothesis | Evidence | Verdict |
+              |---|---|---|
+              | Traffic / marketing drop | Sessions normal; other brands flat | ❌ |
+              | Platform outage | 7 of 8 brands healthy on the same services | ❌ |
+              | Data feed (catalog/pricing/inventory) | LOFT app + stores healthy on the same feeds | ❌ |
+              | Payment processor down | POS auth latency normal; other brands' checkouts succeed | ❌ |
+              | **express-pay-v2 flag on LOFT web** | Rollout precedes failures; errors on the express-pay endpoint; only LOFT web affected | ✅ |
+
+              ## Step 7 — Remediation: roll the flag back
+
+              Setting express-pay-v2 back to 0% on LOFT in Datadog Feature Flags
+              ends the incident. Run it as a **canary** with the native
+              **[RUM] Error count** guardrail on ABORT, and Datadog stops the
+              rollout itself the next time.
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "r"
+                    query: "max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline,brand:loft}"
+                  - data_source: "metrics"
+                    name: "f"
+                    query: "sum:retail.checkout.failures_total{device_type:web_storefront,brand:loft}.as_count()"
+                  - data_source: "metrics"
+                    name: "o"
+                    query: "sum:retail.checkout.orders_total{device_type:web_storefront,brand:loft}.as_count()"
+                  - data_source: "metrics"
+                    name: "c"
+                    query: "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront,brand:loft}"
+                formulas:
+                  - formula: "r"
+                    alias: "flag rollout %"
+                  - formula: "f / (o + f) * 100"
+                    alias: "checkout failure %"
+                  - formula: "c * 10"
+                    alias: "conversion % (x10)"
+                display_type: "line"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              Exposure drops to 0%, checkout failures return to baseline, and
+              conversion recovers. Only the LOFT shoppers in the rollout were ever
+              exposed.
+
+              ---
+              ## Business impact (illustrative; replace with KWG figures)
+
+              **What just happened:** one brand, one channel, ~7 minutes of degraded
+              checkout at peak, found and rolled back in minutes, not discovered in
+              the next-day report.
+
+              | | Siloed tools | One platform |
+              |---|---|---|
+              | Time to detect | Next-day revenue report (~12h) | Canary guardrail / monitor in minutes |
+              | Time to isolate | Web, payments and release teams each check their own tools (~2h) | This notebook (~5 min) |
+              | Lost LOFT web checkouts* | ~12h × failed share of peak orders | ~7 min of failed orders |
+
+              \*Assumption to validate: peak-hour web order volume and AOV per brand
+              (ask Sam & Lakshmi). At an illustrative $200K/hour LOFT web revenue on a
+              Cyber 5 day, a 35% checkout failure rate is ~$70K/hour, so detecting it
+              in minutes instead of the next morning is the whole ROI case.
+
+              **Beyond the incident:**
+              - Flag guardrails turn experimentation into a safe default for every brand.
+              - One shared view for engineering, product, and analytics ends the
+                "whose dashboard is right" debate across eight brands.
+              - The same pattern covers POS, AI recommendations, and data feeds (see
+                the Omnichannel Journey, AI Recommendations and Data dashboards).
+
+              ## Follow-ups
+              1. Add a checkout-conversion guardrail next to error count, so a silent funnel drop also aborts.
+              2. Add a Synthetic browser test of express-pay checkout per brand.
+              3. Tie deploy and flag events to the journey dashboard as overlays.
+        type: "notebook_cells"
+
+  - id: "retail-talbots-stale-inventory-recs-rca"
+    name: "🧠 Talbots AI Recs Regression — RCA (data → AI → revenue)"
+    type: investigation
+    description: "Talbots AI-recommendation conversion lift collapse traced to a stalled inventory feed. Walk: lift drop → clicks still fine → out-of-stock share of recommendations → inventory-feed freshness and volume → root cause in the data layer, not the model. Closes with why data observability belongs in AI observability."
+    time_range: "1h"
+    tags:
+      - "team:ai-platform"
+      - "incident_domain:data-quality"
+    cells:
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              # Talbots AI Recs Regression — RCA
+
+              **Symptom:** *Recommendation Conversion Lift Below Target* fired for
+              **Talbots**. Same traffic, same marketing, but the AI recommendations
+              stopped selling.
+
+              **The tempting wrong answer:** the model got worse, or the latest
+              prompt version regressed, so roll back the model. That costs a day of
+              ML-team time and changes nothing.
+
+              **What one platform shows instead:** the AI quality signal, the data
+              that grounds it, and the business outcome, all on one timeline.
+
+              ---
+              ## Step 1 — Confirm the symptom
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "lift"
+                    query: "avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node} by {brand}"
+                formulas:
+                  - formula: "lift"
+                    alias: "conversion lift vs control %"
+                display_type: "line"
+            markers:
+              - value: "y = 5"
+                display_type: "error dashed"
+                label: "target floor"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              Only **Talbots** drops; the other seven brands run the same
+              recommender, models and prompts. So it's unlikely to be the model.
+
+              ## Step 2 — Shoppers still click
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "ctr"
+                    query: "avg:retail.ai.rec_click_through_pct{device_type:rec_engine_node,brand:talbots}"
+                  - data_source: "metrics"
+                    name: "oos"
+                    query: "avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node,brand:talbots}"
+                formulas:
+                  - formula: "ctr"
+                    alias: "click-through %"
+                  - formula: "oos"
+                    alias: "out-of-stock share of recs %"
+                display_type: "line"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              Click-through holds steady, so the recommendations still *look*
+              relevant. But the **share of recommended items that are out of stock
+              in the shopper's size** climbs from ~3% to ~38%. Shoppers click, then
+              can't buy. The model is answering correctly from data that's wrong.
+
+              In LLM Observability (`ml_app:product-recommender`) the same thing
+              shows up as failed **inventory_grounding** evals.
+
+              ## Step 3 — Walk upstream to the grounding data
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "fresh"
+                    query: "max:retail.data.freshness_min{device_type:data_pipeline,brand:talbots} by {device_model}"
+                formulas:
+                  - formula: "fresh"
+                    alias: "minutes since last good load"
+                display_type: "line"
+            markers:
+              - value: "y = 20"
+                display_type: "error dashed"
+                label: "freshness SLO"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "vol"
+                    query: "avg:retail.data.volume_pct_of_expected{device_type:data_pipeline,brand:talbots} by {device_model}"
+                formulas:
+                  - formula: "vol"
+                    alias: "% of expected rows"
+                display_type: "line"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              Talbots' **inventory-feed** stopped landing on time about two minutes
+              *before* recommendations went stale, and it's only delivering about
+              half the expected rows. Catalog, pricing and customer-360 feeds are
+              healthy.
+
+              ## Step 4 — Rule out the look-alikes
+
+              | Hypothesis | Evidence | Verdict |
+              |---|---|---|
+              | Model regression | Same models serve all 8 brands; 7 are fine | ❌ |
+              | Prompt version regression | Same prompt versions everywhere; CTR unchanged | ❌ |
+              | Checkout problem | Talbots checkout success normal (Omnichannel Journey) | ❌ |
+              | Traffic drop | Sessions and rec requests normal | ❌ |
+              | **Stale Talbots inventory feed** | Freshness and volume break first, then out-of-stock recs, then lift | ✅ |
+
+              ## Step 5 — Business impact
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "timeseries"
+            show_legend: true
+            requests:
+              - response_format: "timeseries"
+                queries:
+                  - data_source: "metrics"
+                    name: "rev"
+                    query: "avg:retail.ai.rec_attributed_revenue_usd{device_type:rec_engine_node} by {brand}"
+                formulas:
+                  - formula: "rev"
+                    alias: "AI-attributed revenue (USD/hr)"
+                display_type: "bars"
+        type: "notebook_cells"
+
+      - attributes:
+          definition:
+            type: "markdown"
+            text: |
+              Talbots' AI-attributed revenue drops ~70% for the length of the
+              stall, then recovers as soon as the feed is backfilled.
+
+              ---
+              ## Why this matters: AI observability starts with the data
+
+              - **The model was never the problem.** Without the data lineage next to
+                the eval scores, the next step would have been a model or prompt
+                rollback that fixes nothing.
+              - **Data observability is an AI-quality control.** A freshness monitor on
+                the grounding feeds catches this ~4 minutes before shoppers feel it.
+              - **One definition of "good" across eight brands.** The same lift and
+                grounding metrics compare brands on equal terms, so it's obvious
+                which brand is off.
+
+              ## Follow-ups
+              1. Gate the recommender on feed freshness: fall back to curated best-sellers when inventory data is over SLO.
+              2. Add the inventory-grounding eval as a guardrail on prompt and model experiments.
+              3. Put feed freshness on the AI Recommendations dashboard by default (done).
+        type: "notebook_cells"

@@ -58,8 +58,16 @@ _AGENTIC := $(shell grep '^DD_DEMO_AGENTIC=' .env 2>/dev/null | cut -d= -f2 | tr
 # straight to Datadog LLM Observability) so it rides along with `make up`/`make ui`.
 _AGENTIC_PROFILE := $(if $(filter true,$(_AGENTIC)),--profile agentic,)
 
+# Read the retail storefront flag from .env (empty if not set).
+_RETAIL_SF := $(shell grep '^DD_DEMO_RETAIL_STOREFRONT=' .env 2>/dev/null | cut -d= -f2 | tr -d ' \r')
+
+# Activate the `retail-storefront` profile when DD_DEMO_RETAIL_STOREFRONT=true.
+# Adds the RUM-instrumented KnitWell storefront + Playwright shopper traffic, so
+# the retail vertical gets genuine RUM sessions alongside the simulator.
+_RETAIL_SF_PROFILE := $(if $(filter true,$(_RETAIL_SF)),--profile retail-storefront,)
+
 # Combined profile flags for the default lifecycle targets.
-_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE)
+_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE)
 
 .PHONY: help check-op migrate-secrets \
         build rebuild up up-d down logs ps \
@@ -70,7 +78,7 @@ _LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE)
         up-synthetics down-synthetics synthetics-create synthetics-delete \
         rum-create rum-delete rum-provision ccm-generate ccm-upload \
         logs-payment-processor \
-        logs-experiment \
+        logs-experiment incident \
         clean-orphans clean-all \
         ui ui-install doctor _preflight _ui-docker-refresh test validate-live
 
@@ -317,6 +325,11 @@ logs-payment-processor: ## Tail logs from the authorization DB worker
 
 logs-experiment: ## Tail logs from the continuous EY LLM Obs experiment runner
 	$(COMPOSE) logs -f llm-experiment
+
+incident: ## Fire an incident NOW, e.g. `make incident NAME=express-pay` (retail: express-pay | stale-inventory | card-testing)
+	@test -n "$(NAME)" || { echo "usage: make incident NAME=<trigger-key>"; exit 2; }
+	docker exec dd-demo-simulator touch /cascade-state/trigger-$(NAME)
+	@echo "Triggered '$(NAME)' — starts on the next simulator tick (≤15s)."
 
 ## -- Cleanup -----------------------------------------------------------------
 

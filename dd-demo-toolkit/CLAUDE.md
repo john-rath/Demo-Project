@@ -117,8 +117,9 @@ Verticals are discovered dynamically by the CLI (`dd-demo list`,
 central registry** — adding or renaming a directory is sufficient to
 register or rename a vertical.
 
-Currently shipped verticals: `finance`, `healthcare`, `hospitality` (formerly
-`hilton`), `insurance`, `manufacturing`, `oilgas`, `waste_management`.
+Currently shipped verticals: `agribusiness`, `finance`, `healthcare`,
+`hospitality` (formerly `hilton`), `insurance`, `manufacturing`, `oilgas`,
+`retail` (multi-brand omnichannel; KnitWell Group flagship), `waste_management`.
 
 Discovery is dynamic, so this list is documentation only — but the CI validate
 matrix (`.github/workflows/ci.yml`) *is* hardcoded, and a vertical missing from

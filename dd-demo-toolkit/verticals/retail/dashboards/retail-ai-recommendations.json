@@ -1,0 +1,1063 @@
+{
+  "title": "Retail — AI Recommendations & Gateway",
+  "description": "[dd-demo-toolkit:retail] LLM-generated product recommendations by brand (CTR, conversion lift vs control, attributed revenue, cost), the candidate-model eval scorecard, and the AI gateway (spend, cache, guardrails, prompt injection). Live traces: LLM Observability → ml_app:product-recommender.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "region",
+      "prefix": "region",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🤖 AI Recommendations — is it selling more, safely, at what cost?\nSame traffic, same marketing: **conversion lift vs control** is the number that answers whether the AI helps. Traces, prompt versions and evals live in **LLM Observability → product-recommender**.",
+        "background_color": "green",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Recommendations served",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.ai.rec_requests_total{device_type:rec_engine_node,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "r"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Rec click-through %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.ai.rec_click_through_pct{device_type:rec_engine_node,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Conversion lift vs control",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 8,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 5,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 5,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1,
+        "custom_unit": "%"
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "AI-attributed revenue / hr",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "sum:retail.ai.rec_attributed_revenue_usd{device_type:rec_engine_node,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "v"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Gateway spend / hr",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "sum:retail.ai_gateway.spend_usd_hourly{device_type:ai_gateway_node,$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Prompt injections blocked",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.ai_gateway.prompt_injection_attempts_total{device_type:ai_gateway_node,$brand,$region}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 3000,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 1500,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 1500,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 10,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🧪 Candidate-model scorecard — pick the model with data, not vibes",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Relevance by model",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.relevance_score{device_type:rec_eval_node} by {device_model}",
+                "aggregator": "last"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 0.85,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 0.78,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 0.78,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Hallucination % by model",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.hallucination_rate_pct{device_type:rec_eval_node} by {device_model}",
+                "aggregator": "last"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 6,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 3,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 3,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1
+      },
+      "layout": {
+        "x": 3,
+        "y": 5,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Brand voice by model",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.brand_voice_score{device_type:rec_eval_node} by {device_model}",
+                "aggregator": "last"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">=",
+                "value": 0.85,
+                "palette": "white_on_green"
+              },
+              {
+                "comparator": ">=",
+                "value": 0.78,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<",
+                "value": 0.78,
+                "palette": "white_on_red"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 6,
+        "y": 5,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Cost per 1k recs by model",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.cost_per_1k_usd{device_type:rec_eval_node} by {device_model}",
+                "aggregator": "last"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2,
+        "custom_unit": "USD"
+      },
+      "layout": {
+        "x": 9,
+        "y": 5,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Relevance score by model",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.relevance_score{device_type:rec_eval_node} by {device_model}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "relevance"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 7,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Hallucination % by model",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.hallucination_rate_pct{device_type:rec_eval_node} by {device_model}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "hallucination %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 6",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 7,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Eval latency (ms) by model",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.ai_eval.latency_ms{device_type:rec_eval_node} by {device_model}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "latency ms"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 7,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 📈 Business outcome by brand",
+        "background_color": "vivid_orange",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 10,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Conversion lift vs control % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l",
+                "alias": "lift %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 5",
+            "display_type": "error dashed",
+            "label": "target floor"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 11,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "AI-attributed revenue (USD/hr) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "v",
+                "query": "avg:retail.ai.rec_attributed_revenue_usd{device_type:rec_engine_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "v",
+                "alias": "revenue"
+              }
+            ],
+            "display_type": "area"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 11,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Rec latency (ms): avg vs max",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:retail.ai.rec_latency_ms{device_type:rec_engine_node,$brand,$region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "m",
+                "query": "max:retail.ai.rec_latency_ms{device_type:rec_engine_node,$brand,$region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "alias": "avg"
+              },
+              {
+                "formula": "m",
+                "alias": "max"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 14,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Cost per 1k recommendations (USD) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.ai.cost_per_1k_recs_usd{device_type:rec_engine_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "USD / 1k"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 14,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Out-of-stock share of recommendations % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o",
+                "alias": "out-of-stock %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 15",
+            "display_type": "error dashed",
+            "label": "alert"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 17,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Click-through % by brand (clicks hold up even when recs go stale)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.ai.rec_click_through_pct{device_type:rec_engine_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "CTR %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 17,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Grounding data: inventory-feed freshness (min) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "f",
+                "query": "max:retail.data.freshness_min{device_type:data_pipeline,device_model:inventory-feed,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "f",
+                "alias": "minutes stale"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 20",
+            "display_type": "error dashed",
+            "label": "SLO"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 20,
+        "width": 12,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🛡️ AI Gateway — cost and governance",
+        "background_color": "vivid_purple",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 23,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Gateway spend (USD/hr) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "avg:retail.ai_gateway.spend_usd_hourly{device_type:ai_gateway_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "USD/hr"
+              }
+            ],
+            "display_type": "area"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 34",
+            "display_type": "error dashed",
+            "label": "budget"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 24,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Cache hit % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.ai_gateway.cache_hit_pct{device_type:ai_gateway_node,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "cache hit %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 24,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Tokens by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "t",
+                "query": "sum:retail.ai_gateway.tokens_total{device_type:ai_gateway_node,$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "t",
+                "alias": "tokens"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 24,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Guardrail actions",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.ai_gateway.policy_blocks_total{device_type:ai_gateway_node,$brand,$region}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "sum:retail.ai_gateway.prompt_injection_attempts_total{device_type:ai_gateway_node,$brand,$region}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.ai_gateway.pii_redactions_total{device_type:ai_gateway_node,$brand,$region}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "p",
+                "alias": "policy blocks"
+              },
+              {
+                "formula": "i",
+                "alias": "prompt injections"
+              },
+              {
+                "formula": "r",
+                "alias": "PII redactions"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 27,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Requests within policy %",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node,$brand,$region}.as_count()"
+              },
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "sum:retail.ai_gateway.policy_blocks_total{device_type:ai_gateway_node,$brand,$region}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "(r - p) / r * 100",
+                "alias": "within policy %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 97",
+            "display_type": "error dashed",
+            "label": "SLO"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 27,
+        "width": 6,
+        "height": 3
+      }
+    }
+  ]
+}
