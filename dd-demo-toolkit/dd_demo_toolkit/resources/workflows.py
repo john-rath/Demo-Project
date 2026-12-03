@@ -589,16 +589,21 @@ class WorkflowManager:
             }
             if scope_key:
                 labels = dict(config.get("scope_labels") or {})
+                # Optional (empty default): monitor-triggered runs pass no
+                # inputs, and a parameter without a default is required, so
+                # every alert-started run failed with 'input parameter "brand"
+                # is required' before resolve_brand could read the alert group.
+                # No allowedValues either: the empty default wouldn't be one.
                 parameter: Dict[str, Any] = {
                     "name": scope_key,
                     "type": "STRING",
+                    "defaultValue": "",
                     "description": (
-                        f"On-demand runs only: the {scope_key} to scope this run to. "
-                        f"Monitor runs take it from the alert group."
+                        f"On-demand runs only: the {scope_key} to scope this run to"
+                        + (f" ({', '.join(labels)})" if labels else "")
+                        + ". Monitor runs take it from the alert group."
                     ),
                 }
-                if labels:
-                    parameter["allowedValues"] = list(labels)
                 spec["inputSchema"] = {"parameters": [parameter]}
 
             attributes = {

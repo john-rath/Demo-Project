@@ -125,7 +125,12 @@ def test_scope_by_prepends_resolver_and_input():
     assert "throw new Error" in script  # an unscoped run fails, it never reads all brands
     assert all(t["startStepNames"] == ["resolve_brand"] for t in spec["triggers"])
     assert spec["inputSchema"]["parameters"][0]["name"] == "brand"
-    assert spec["inputSchema"]["parameters"][0]["allowedValues"] == ["loft", "chicos"]
+    # Monitor-triggered runs pass no inputs: the parameter must have a default,
+    # or every alert-started run fails with 'input parameter "brand" is required'.
+    param = spec["inputSchema"]["parameters"][0]
+    assert param["defaultValue"] == ""
+    assert "allowedValues" not in param
+    assert "loft" in param["description"] and "chicos" in param["description"]
     gather = _params(spec["steps"][1])
     assert gather["query"] == "sum:m.count{brand:" + _BRAND + ",a:b}.as_count()"
 
