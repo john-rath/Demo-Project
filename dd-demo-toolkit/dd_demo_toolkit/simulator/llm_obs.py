@@ -625,6 +625,13 @@ GENERIC_EVALUATION_DEFINITIONS = [
 # includes a prompt-injection attempt blocked at the AI gateway (AI Guard) and
 # an out-of-stock recommendation caught by the inventory grounding check.
 
+# Display name -> `brand` tag slug (verticals/retail/config.yaml locations).
+_RETAIL_BRAND_SLUGS = {
+    "Ann Taylor": "ann-taylor", "LOFT": "loft", "Talbots": "talbots", "Chico's": "chicos",
+    "White House Black Market": "whbm", "Soma": "soma", "Lane Bryant": "lane-bryant",
+    "Haven Well Within": "haven-well-within",
+}
+
 RETAIL_SCENARIOS: List[Dict[str, Any]] = [
     {
         "name": "Complete the Look",
@@ -1342,6 +1349,11 @@ class LLMObsSubmitter:
                 model_variant["experiment_tag"].split(":")[0]: model_variant["experiment_tag"].split(":")[1],
             },
         ) as agent_span:
+            # Retail: tag the brand (slug, same `brand` key as APM and RUM) so
+            # LLM Obs splits by brand; brand-less scenarios stay untagged.
+            brand = _RETAIL_BRAND_SLUGS.get(scenario.get("property_type")) if prefix == "retail" else None
+            if brand:
+                agent_span.set_attribute("brand", brand)
             agent_span.set_attribute(
                 "gen_ai.input.messages",
                 _format_input_messages([

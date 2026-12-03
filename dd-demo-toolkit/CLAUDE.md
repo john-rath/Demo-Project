@@ -151,6 +151,14 @@ location tags attached to every device (e.g. `property_type`, `region`).
 Plugin code indexes devices by these dimensions; renaming location values
 also requires matching updates in plugins and dashboard queries.
 
+### Per-request dimensions (2026-12-03)
+Shared platform services can carry a location dimension per request:
+`config.yaml -> traces.request_dimensions: [brand]` makes every simulated trace
+pick a value, stamped on all its spans, logs and `{prefix}.app.*` metrics
+(`engine._request_context`). Errors an incident's `app_impact` causes take the
+incident's own value (e.g. its `brand`). Retail opts in so APM splits by brand;
+other verticals are unchanged. Tests: `tests/test_simulator_request_brand.py`.
+
 ### Plugins
 - Must subclass `dd_demo_toolkit.simulator.plugins.IncidentPlugin`.
 - Are discovered by file-system scan of `verticals/<name>/plugins/*.py`.

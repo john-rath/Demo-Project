@@ -847,6 +847,39 @@ class SimulatorEngine:
             lat_mult *= float(svc.get("latency_mult", 1.0))
         return err_mult, lat_mult
 
+    def _request_context(self, service_name: str, incident_caused: bool) -> Dict[str, str]:
+        """Per-request location tags (e.g. ``brand``) for one simulated trace.
+
+        Opt-in per vertical via ``config.yaml -> traces.request_dimensions``
+        (names of ``locations.dimensions``). Shared platform services serve
+        every value of the dimension, so each request picks one at random and
+        the trace, its logs and the ``{prefix}.app.*`` metrics carry it. That
+        keeps a multi-brand portfolio split by brand in APM instead of one
+        blended service. An error an active incident caused on this service
+        (``incident_caused``) takes the incident's own value (e.g. its
+        ``brand``), so the regression shows on the incident's brand only.
+        Returns ``{}`` for verticals that don't opt in.
+        """
+        dims = getattr(self, "_request_dims", None)
+        if dims is None:
+            wanted = (self.config.get("traces", {}) or {}).get("request_dimensions", []) or []
+            by_name = {
+                d.get("name"): list(d.get("values", []))
+                for d in (self.config.get("locations", {}) or {}).get("dimensions", [])
+            }
+            dims = self._request_dims = {n: by_name[n] for n in wanted if by_name.get(n)}
+        if not dims:
+            return {}
+        ctx = {name: random.choice(values) for name, values in dims.items()}
+        if incident_caused:
+            for incident in self.incident_state.values():
+                impact = (incident or {}).get("app_impact")
+                if isinstance(impact, dict) and service_name in impact:
+                    for name in dims:
+                        if incident.get(name) in dims[name]:
+                            ctx[name] = incident[name]
+        return ctx
+
     def _generate_service_trace(self, service_name: str) -> None:
         """
         Generate a trace for a service operation using that service's own
@@ -871,8 +904,14 @@ class SimulatorEngine:
         # multipliers (see _service_incident_multipliers); default is (1.0, 1.0).
         err_mult, lat_mult = self._service_incident_multipliers(service_name)
 
-        # Decide if this call errors (cap so a service never goes 100% error)
-        should_error = random.random() < min(0.95, operation.error_rate * err_mult)
+        # Decide if this call errors (cap so a service never goes 100% error).
+        # A draw between the base and the amplified rate is an error the
+        # incident caused, which _request_context pins to the incident's brand.
+        draw = random.random()
+        should_error = draw < min(0.95, operation.error_rate * err_mult)
+        req_ctx = self._request_context(
+            service_name, incident_caused=should_error and draw >= operation.error_rate,
+        )
 
         # Calculate latency (p99 distribution simplified)
         if random.random() < 0.01:
@@ -901,6 +940,7 @@ class SimulatorEngine:
             "operation.name": operation.name,
             "session.id": session_id,
             "correlation.id": correlation_id,
+            **req_ctx,
         }
 
         http_method = "GET" if operation.name.startswith("GET") else "POST"
@@ -938,6 +978,7 @@ class SimulatorEngine:
                 "demo.display_name": self.display_name,
                 "vertical": self.vertical_name,
                 "env": "demo",
+                **req_ctx,
             },
         ) as root_span:
             if should_error:
@@ -963,7 +1004,7 @@ class SimulatorEngine:
             self._emit_incident_tx_logs(service_name, svc_log, log_extra)
 
             # --- Emit application-level custom metrics ---
-            svc_attrs = {"service_name": service_name, "vertical": self.vertical_name}
+            svc_attrs = {"service_name": service_name, "vertical": self.vertical_name, **req_ctx}
             prefix = self.env_prefix
             req_counter = self.instruments.get(f"{prefix}.app.requests_total")
             if req_counter:
@@ -981,7 +1022,7 @@ class SimulatorEngine:
             cursor_ns = start_ns + (end_ns - start_ns) // 50
             cursor_ns = self._generate_downstream_spans(
                 tracer, svc_log, service, operation, log_extra,
-                cursor_ns=cursor_ns, parent_end_ns=end_ns,
+                cursor_ns=cursor_ns, parent_end_ns=end_ns, req_ctx=req_ctx,
             )
 
             # --- Cross-service dependency calls ---
@@ -993,6 +1034,7 @@ class SimulatorEngine:
                         correlation_id=correlation_id,
                         cursor_ns=cursor_ns,
                         parent_end_ns=end_ns,
+                        req_ctx=req_ctx,
                     )
 
             # Completion log
@@ -1040,6 +1082,7 @@ class SimulatorEngine:
         log_extra: Dict[str, Any],
         cursor_ns: int,
         parent_end_ns: int,
+        req_ctx: Optional[Dict[str, str]] = None,
     ) -> int:
         """
         Generate downstream spans (db.query, cache.get) within the same
@@ -1070,6 +1113,7 @@ class SimulatorEngine:
                     "db.operation": span_name.split(".")[1] if "." in span_name else "query",
                     "db.statement": f"SELECT ... /* {operation.name} */",
                     "peer.service": db_system,
+                    **(req_ctx or {}),
                 },
             ) as span:
                 if svc_log:
@@ -1093,6 +1137,7 @@ class SimulatorEngine:
         correlation_id: str,
         cursor_ns: int,
         parent_end_ns: int,
+        req_ctx: Optional[Dict[str, str]] = None,
     ) -> int:
         """
         Generate a cross-service call: a CLIENT span on the caller's tracer
@@ -1148,6 +1193,7 @@ class SimulatorEngine:
                 "server.address": target_host,
                 "demo.display_name": self.display_name,
                 "env": "demo",
+                **(req_ctx or {}),
             },
         ) as client_span:
             with target_tracer.start_as_current_span(
@@ -1165,6 +1211,7 @@ class SimulatorEngine:
                     "http.response.status_code": 200,
                     "demo.display_name": self.display_name,
                     "env": "demo",
+                    **(req_ctx or {}),
                 },
             ) as server_span:
                 if target_log:
@@ -1180,6 +1227,7 @@ class SimulatorEngine:
                             "peer.service": caller_service.name,
                             "correlation.id": correlation_id,
                             "operation.name": dependency.operation,
+                            **(req_ctx or {}),
                         },
                     )
 
@@ -1202,6 +1250,7 @@ class SimulatorEngine:
                                 "db.system": tmpl["system"],
                                 "db.operation": "query",
                                 "peer.service": tmpl["system"],
+                                **(req_ctx or {}),
                             },
                         ) as db_span:
                             pass  # Span exists for trace depth

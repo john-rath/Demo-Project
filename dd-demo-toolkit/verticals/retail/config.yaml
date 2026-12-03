@@ -56,6 +56,14 @@ rum:
 host_infra:
   enabled: true
 
+# APM: the ten commerce services are shared by all eight brands, so every
+# simulated request picks a brand and its spans, logs and retail.app.* metrics
+# carry `brand` (engine._request_context). Errors an incident causes go to the
+# incident's brand, so express-pay failures show on LOFT only. Without this the
+# services were one blended pool you'd have to split by hand.
+traces:
+  request_dimensions: [brand]
+
 locations:
   dimensions:
   - name: brand
