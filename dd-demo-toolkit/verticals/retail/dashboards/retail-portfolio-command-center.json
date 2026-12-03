@@ -47,7 +47,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Digital revenue (est.)",
+        "title": "Digital revenue, all brands (est.)",
         "requests": [
           {
             "response_format": "scalar",
@@ -86,7 +86,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Completed digital orders",
+        "title": "Completed digital orders, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -118,7 +118,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Checkout success %",
+        "title": "Checkout success %, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -174,7 +174,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Revenue at risk (failed checkouts)",
+        "title": "Revenue at risk, all brands (failed checkouts)",
         "requests": [
           {
             "response_format": "scalar",
@@ -230,7 +230,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "AI-attributed revenue / hr",
+        "title": "AI-attributed revenue / hr, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -263,7 +263,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "AI + cloud spend / hr",
+        "title": "AI + cloud spend / hr, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -715,7 +715,7 @@
     {
       "definition": {
         "type": "timeseries",
-        "title": "Live shopper sessions by channel",
+        "title": "Live shopper sessions by brand",
         "show_legend": true,
         "requests": [
           {
@@ -724,7 +724,7 @@
               {
                 "data_source": "metrics",
                 "name": "s",
-                "query": "sum:retail.storefront.sessions_active{*} by {device_type}"
+                "query": "sum:retail.storefront.sessions_active{*} by {brand}"
               }
             ],
             "formulas": [

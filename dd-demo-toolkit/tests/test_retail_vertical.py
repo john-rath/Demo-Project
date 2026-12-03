@@ -117,7 +117,9 @@ def test_fleet_covers_every_brand_and_region(engine, config):
     regions = set(config["locations"]["dimensions"][1]["values"])
     by_type = {}
     for device in engine.fleet:
-        if device.category == DATACENTER_CATEGORY:
+        # Shared across all brands by design: the data centers and the
+        # cross-brand model eval set (one node per candidate model).
+        if device.category == DATACENTER_CATEGORY or device.type == "rec_eval_node":
             assert "brand" not in device.location, device.type
             continue
         key = (device.type, device.model)

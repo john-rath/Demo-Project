@@ -651,6 +651,15 @@ The retail Security dashboard shipped with `$region` in all 17 queries but
 only a `brand` variable, and every widget was blank. `dd-demo validate`
 flags this as DDD008.
 
+**Multi-tenant verticals keep tenants apart (retail `brand`).** Every widget
+splits `by {brand}`, follows `$brand`, or says it is an all-brands or shared
+view in its title or its section header ("all brands", "shared by all
+brands"). Monitors group `by {brand,...}` unless the source has no brand by
+design. Single-instance devices (`count: 1`) would otherwise round-robin onto
+the first brand, so shared ones need `location: {brand: null}` (the retail
+`rec_eval_node` was stamped `brand:ann-taylor` this way). Enforced by
+`tests/test_retail_brand_separation.py`.
+
 ### 4.4 Layout type
 Always `"layout_type": "ordered"` and `"reflow_type": "fixed"`. The
 engine teardown matches dashboards by description marker

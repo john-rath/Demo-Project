@@ -609,7 +609,7 @@
     {
       "definition": {
         "type": "timeseries",
-        "title": "checkout-service + payment-orchestrator error %",
+        "title": "checkout-service + payment-orchestrator error % (shared by all brands)",
         "show_legend": true,
         "requests": [
           {
@@ -660,7 +660,7 @@
     {
       "definition": {
         "type": "timeseries",
-        "title": "Service latency (avg ms)",
+        "title": "Service latency (avg ms, shared by all brands)",
         "show_legend": true,
         "requests": [
           {

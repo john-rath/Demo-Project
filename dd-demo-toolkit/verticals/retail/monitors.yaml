@@ -220,8 +220,8 @@ monitors:
 
   - name: "[Retail] Store SD-WAN Tunnel to DC1 Hub Down"
     type: "query alert"
-    query: "max(last_10m):max:snmp.fgVpnTunEntStatus{category:store_network,vpn_tunnel:hub1-inet} by {device_hostname} < 2"
-    message: "🔌 {{device_hostname.name}}: the primary SD-WAN overlay (HUB1-INET) to the Fort Myers hub has been down for 10 minutes. POS and back-office traffic should have moved to HUB1-LTE. Open the device in Network Device Monitoring for its WAN interfaces and the store topology."
+    query: "max(last_10m):max:snmp.fgVpnTunEntStatus{category:store_network,vpn_tunnel:hub1-inet} by {brand,device_hostname} < 2"
+    message: "🔌 {{brand.name}} store {{device_hostname.name}}: the primary SD-WAN overlay (HUB1-INET) to the Fort Myers hub has been down for 10 minutes. POS and back-office traffic should have moved to HUB1-LTE. Open the device in Network Device Monitoring for its WAN interfaces and the store topology."
     tags:
       - "service:pos-store-gateway"
       - "team:network-engineering"
