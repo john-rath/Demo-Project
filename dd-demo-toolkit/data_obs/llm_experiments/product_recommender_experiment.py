@@ -29,7 +29,7 @@ from typing import Any, Dict
 
 from ddtrace.llmobs import LLMObs
 
-_INTERVAL_SEC = int(os.environ.get("EXPERIMENT_INTERVAL_SEC", "300"))
+_INTERVAL_SEC = int(os.environ.get("EXPERIMENT_INTERVAL_SEC", "3600"))
 _running = True
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -71,20 +71,26 @@ DATASET_RECORDS = [
                          "stale_inventory": True}},
 ]
 
-# Candidate model + prompt-version combinations. Rates drive the synthesized
-# outputs so the experiment comparison tells the cost/quality story: the
-# grounded v2.1 prompt fixes most invented-SKU and out-of-stock failures, and
-# the cheap model is fine on easy asks but weak on grounding and refusals.
+# Candidate model + prompt-version combinations: 3 models x 2 prompt versions.
+# Rates drive the synthesized outputs so the experiment comparison tells the
+# cost/quality story: the grounded v2.1 prompt fixes most invented-SKU and
+# out-of-stock failures for every model, and the cheap model is fine on easy
+# asks but weak on grounding and refusals.
 CANDIDATES = {
     "claude-sonnet-4-5__prompt-v2.1": {"model": "claude-sonnet-4-5", "prompt": "2.1.0", "relevance": 0.94,
                                         "grounded": 0.95, "brand_voice": 0.93, "invents": 0.02, "refuses": 0.99,
                                         "cost_per_call_usd": 0.0021},
+    "claude-sonnet-4-5__prompt-v1.0": {"model": "claude-sonnet-4-5", "prompt": "1.0.0", "relevance": 0.92,
+                                        "grounded": 0.78, "brand_voice": 0.90, "invents": 0.08, "refuses": 0.95,
+                                        "cost_per_call_usd": 0.0020},
     "gpt-4o__prompt-v2.1": {"model": "gpt-4o", "prompt": "2.1.0", "relevance": 0.90, "grounded": 0.91,
                             "brand_voice": 0.88, "invents": 0.04, "refuses": 0.96, "cost_per_call_usd": 0.0017},
     "gpt-4o__prompt-v1.0": {"model": "gpt-4o", "prompt": "1.0.0", "relevance": 0.88, "grounded": 0.72,
                             "brand_voice": 0.84, "invents": 0.12, "refuses": 0.90, "cost_per_call_usd": 0.0016},
     "gpt-4o-mini__prompt-v2.1": {"model": "gpt-4o-mini", "prompt": "2.1.0", "relevance": 0.80, "grounded": 0.78,
                                  "brand_voice": 0.76, "invents": 0.09, "refuses": 0.82, "cost_per_call_usd": 0.0003},
+    "gpt-4o-mini__prompt-v1.0": {"model": "gpt-4o-mini", "prompt": "1.0.0", "relevance": 0.77, "grounded": 0.60,
+                                 "brand_voice": 0.72, "invents": 0.18, "refuses": 0.74, "cost_per_call_usd": 0.0003},
 }
 
 

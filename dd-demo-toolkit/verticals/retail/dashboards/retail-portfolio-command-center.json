@@ -47,7 +47,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Digital revenue (est.)",
+        "title": "Digital revenue, all brands (est.)",
         "requests": [
           {
             "response_format": "scalar",
@@ -86,7 +86,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Completed digital orders",
+        "title": "Completed digital orders, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -118,7 +118,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Checkout success %",
+        "title": "Checkout success %, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -174,7 +174,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "Revenue at risk (failed checkouts)",
+        "title": "Revenue at risk, all brands (failed checkouts)",
         "requests": [
           {
             "response_format": "scalar",
@@ -230,7 +230,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "AI-attributed revenue / hr",
+        "title": "AI-attributed revenue / hr, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -263,7 +263,7 @@
     {
       "definition": {
         "type": "query_value",
-        "title": "AI + cloud spend / hr",
+        "title": "AI + cloud spend / hr, all brands",
         "requests": [
           {
             "response_format": "scalar",
@@ -297,6 +297,158 @@
         "y": 2,
         "width": 2,
         "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/1XRbw8W8kYzjupENlevqe/9d3c33d2211c321af789334f3ce5cf27/Ann_Taylor-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/6LsXVxkxumuEaGeuTabMDc/9df8f85ef5ff2f1d90084e732c533743/Ann-Taylor-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/5IcrWF7sB0R1HYyLpNoydV/83223135664384f3f30bb51f31b35d77/Loft-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/2AyKzSCmLOBcU9MCfISDeG/f46f5f87009b4a707c51208cc17e1f69/Loft-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 3,
+        "y": 4,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/36f10elmzKXQ7pZ8fOJfjQ/35d54302cfdd00866eedc97e06700942/Talbots-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/5EkwbhnawUQ8cC0R1HBhPD/743952d9da0a9a50c9a731ff6b4e1d16/Talbots-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 6,
+        "y": 4,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/3wBqsSqoAZpJORNxYdGTWL/e59c690dac94352264ca7fa1246fb8b0/Chicos-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/eceGU3GeQBOkZN2BCOCsE/299476e8ee1e45195ef33d2aa6759bc9/Chicos-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 9,
+        "y": 4,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/2oUxo5yO8V7CAPOJD9FRDO/d9a4eff9754979802b802dfcfb202d1f/WHBM-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/7Iucfe4ClOCQmgLkQ3bIAa/e2868477dbe6926a275a568910a7f80f/WHBM-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/2xIGxzHdynK0ZwKXW0SwSj/a7aad3afe23e4c62c62e693ab3349c3c/Soma-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/E8gsla5tyD3NnXBmrIIds/02c3cb2c1a45b225aec1682567443351/Soma-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 3,
+        "y": 5,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/gDc7ZIR1T9d2CemObAyB5/8b17241643552337dc0c151e534e8e82/LB-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/38DqKXSiugaBJTO44C7UXk/17214cca4f95e6d30a2256cae3b6a98f/Lane-Bryant-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 6,
+        "y": 5,
+        "width": 3,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://images.ctfassets.net/dqb2wvpd3asr/5RYSOb6pFh5lAgmHoS55Vw/ab58328f1e6a2812a6091a833584d816/Haven-bar.png?fm=jpg&bg=rgb:041E42&q=95",
+        "url_dark_theme": "https://images.ctfassets.net/dqb2wvpd3asr/4X8KxTH3AM15pdu2fFMAC1/e424db5b11d25518ff15df96433d33a8/Haven-lrg.png",
+        "sizing": "contain",
+        "margin": "sm",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 9,
+        "y": 5,
+        "width": 3,
+        "height": 1
       }
     },
     {
@@ -480,7 +632,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 4,
+        "y": 6,
         "width": 12,
         "height": 6
       }
@@ -499,7 +651,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 10,
+        "y": 12,
         "width": 5,
         "height": 5
       }
@@ -536,7 +688,7 @@
       },
       "layout": {
         "x": 5,
-        "y": 10,
+        "y": 12,
         "width": 7,
         "height": 5
       }
@@ -555,7 +707,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 15,
+        "y": 17,
         "width": 12,
         "height": 1
       }
@@ -563,7 +715,7 @@
     {
       "definition": {
         "type": "timeseries",
-        "title": "Live shopper sessions by channel",
+        "title": "Live shopper sessions by brand",
         "show_legend": true,
         "requests": [
           {
@@ -572,7 +724,7 @@
               {
                 "data_source": "metrics",
                 "name": "s",
-                "query": "sum:retail.storefront.sessions_active{*} by {device_type}"
+                "query": "sum:retail.storefront.sessions_active{*} by {brand}"
               }
             ],
             "formulas": [
@@ -587,7 +739,7 @@
       },
       "layout": {
         "x": 0,
-        "y": 16,
+        "y": 18,
         "width": 4,
         "height": 3
       }
@@ -619,7 +771,7 @@
       },
       "layout": {
         "x": 4,
-        "y": 16,
+        "y": 18,
         "width": 4,
         "height": 3
       }
@@ -651,7 +803,7 @@
       },
       "layout": {
         "x": 8,
-        "y": 16,
+        "y": 18,
         "width": 4,
         "height": 3
       }

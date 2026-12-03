@@ -579,20 +579,38 @@ class DatadogAPIClient:
         """
         return self._request("PATCH", f"/api/v2/incidents/{incident_id}", json_data=payload)
 
-    def list_incidents(self, filter_query: Optional[str] = None) -> Dict[str, Any]:
+    def list_incidents(
+        self, query: str = "state:(active OR stable)", page_size: int = 100
+    ) -> Dict[str, Any]:
         """
-        List incidents, optionally filtered by query.
+        Search incidents with ``GET /api/v2/incidents/search`` (all pages).
+
+        ``GET /api/v2/incidents`` takes no filter (only page[size]/page[offset])
+        and silently ignores a ``filter`` param, so it returns every incident
+        in the org. The search endpoint takes a facet query such as
+        ``teams:dd-demo-retail AND state:(active OR stable)``. Incidents have
+        no tags, so ``tag:...`` is a 400; scope by the ``teams`` field.
 
         Args:
-            filter_query: Optional filter query (e.g., "tag:vertical:healthcare").
+            query: Incident search query (facets joined by AND, values by OR).
+            page_size: Page size (API max 100).
 
         Returns:
-            API response with incidents list.
+            ``{"data": [<incident data>...]}``, the incident objects unwrapped
+            from the search envelope so callers see ``id`` / ``attributes``.
         """
-        params = {}
-        if filter_query:
-            params["filter"] = filter_query
-        return self._request("GET", "/api/v2/incidents", params=params)
+        incidents: List[Dict[str, Any]] = []
+        offset = 0
+        while True:
+            params = {"query": query, "page[size]": page_size, "page[offset]": offset}
+            response = self._request("GET", "/api/v2/incidents/search", params=params)
+            attrs = (response.get("data") or {}).get("attributes") or {}
+            page = [item.get("data", item) for item in attrs.get("incidents") or []]
+            incidents.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+        return {"data": incidents}
 
     def add_incident_timeline(self, incident_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         """

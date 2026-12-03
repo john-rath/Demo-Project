@@ -290,7 +290,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "### 🧪 Candidate-model scorecard: pick the model with data, not vibes",
+        "content": "### 🧪 Candidate-model scorecard (one shared eval set across all brands): pick the model with data, not vibes",
         "background_color": "blue",
         "font_size": "14",
         "text_align": "left",

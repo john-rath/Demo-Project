@@ -6,6 +6,12 @@ vertical:
   env_prefix: hospital
   emit_interval_sec: 15
 
+# Opt-in plugins from verticals/_shared/plugins/ (default: none). The
+# identity-proxy heap leak drives the identity-proxy-jvm container in the
+# mock-app (Sensing Hospital) compose profile.
+shared_plugins:
+- identity_proxy_heap_leak
+
 locations:
   dimensions:
   - name: floor

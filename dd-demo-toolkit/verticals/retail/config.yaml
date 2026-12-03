@@ -295,8 +295,9 @@ device_categories:
   # brand (business outcomes: CTR, lift vs control, attributed revenue, cost).
   # Lift, attributed revenue and out-of-stock % are owned by the stale-inventory
   # cascade plugin (drift 0, held at a per-brand baseline outside its incident).
-  # rec_eval_node = one node per candidate model (count 1 → all land on the first
-  # brand/region; dashboards split them `by {device_model}`, never by brand).
+  # rec_eval_node = one node per candidate model, scored on one shared eval set
+  # across all brands, so it carries no brand (count 1 would otherwise round-robin
+  # every model onto brand:ann-taylor); dashboards split it `by {device_model}`.
   ai_recommendations:
     ip_base: '10.73'
     devices:
@@ -322,6 +323,7 @@ device_categories:
       model: claude-sonnet-4-5
       firmware: "2026-09"
       count: 1
+      location: {brand: null}
       metrics:
       - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.88, 0.96], drift: 0.008}
       - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [0.5, 2.0], drift: 0.1}
@@ -333,6 +335,7 @@ device_categories:
       model: gpt-4o
       firmware: "2026-08"
       count: 1
+      location: {brand: null}
       metrics:
       - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.84, 0.93], drift: 0.008}
       - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [1.0, 3.2], drift: 0.12}
@@ -344,6 +347,7 @@ device_categories:
       model: gpt-4o-mini
       firmware: "2026-08"
       count: 1
+      location: {brand: null}
       metrics:
       - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.72, 0.84], drift: 0.01}
       - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [3.5, 5.5], drift: 0.2}

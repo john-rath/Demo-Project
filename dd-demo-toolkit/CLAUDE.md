@@ -156,6 +156,14 @@ also requires matching updates in plugins and dashboard queries.
 - Are discovered by file-system scan of `verticals/<name>/plugins/*.py`.
 - Mutate `device.state[<metric_name>]` each tick; the engine reads those
   values when publishing to OTel.
+- **Shared plugins are opt-in (2026-12-03).** `verticals/_shared/plugins/*.py`
+  load only for verticals that list them by module stem in
+  `config.yaml → shared_plugins:` (default empty). Today only `healthcare`
+  opts into `identity_proxy_heap_leak`, which drives the `identity-proxy-jvm`
+  container in the `mock-app` compose profile. Before this, every shared
+  plugin ran for every vertical (the retail simulator ran the identity-proxy
+  leak against a stack it never starts). Overlays inherit the base list.
+  Tests: `tests/test_shared_plugins_opt_in.py`.
 
 ---
 
@@ -333,7 +341,8 @@ Semantics:
     - dashboards → description contains `[dd-demo-toolkit:` (any
       vertical, since dashboards API doesn't return tags)
     - workflows → server-side `list_workflows(tag_filter="dd-demo-toolkit:true")`
-    - incidents → `list_incidents(filter_query="tag:dd-demo-toolkit:true AND status:active")`
+    - incidents → `list_incidents(query="teams:dd-demo-* AND state:(active OR stable)")`
+      (see §5b; incidents have no tags)
     - cases → client-side filter on `dd-demo-toolkit:true` in the case's
       `attributes.tags`
     - services → still a no-op (Datadog API doesn't support
@@ -349,6 +358,32 @@ simulates a mixed-ownership Datadog environment (hospitality +
 healthcare toolkit resources + a renamed-hilton orphan + an
 untagged customer monitor) and confirms the sweep deletes exactly
 the toolkit resources (including orphans) and nothing else.
+
+---
+
+## 5b. Incident teardown scoping (2026-12-03)
+
+`list_incidents` used `GET /api/v2/incidents` with a `filter` param that
+endpoint ignores (it only pages), so teardown got the first page of **every
+incident in the org** and tried to resolve them all. The resolve PATCH sent a
+top-level `status` attribute, which the API also ignores. And incidents have
+no tags: the create payload's `tags` was dropped, and `tag:` in an incident
+search query is a 400.
+
+Fix (`utils/dd_api.py`, `resources/incidents.py`):
+
+- `list_incidents(query)` calls `GET /api/v2/incidents/search?query=...`
+  (paged by `page[size]`/`page[offset]`) and unwraps
+  `data.attributes.incidents[].data`.
+- Toolkit incidents are stamped with `fields.teams = [dd-demo-<vertical>]` on
+  create; teardown queries `teams:dd-demo-<vertical> AND state:(active OR
+  stable)` (`teams:dd-demo-*` for `--all-verticals`) and **re-checks the team
+  and state client-side** before resolving, so a dropped query can never reach
+  customer incidents.
+- Resolve = `PATCH {data: {id, type: incidents, attributes: {fields: {state:
+  {type: dropdown, value: resolved}}}}}`; a failed resolve counts as an error.
+
+Tests: `tests/test_incident_teardown_scope.py`.
 
 ---
 
