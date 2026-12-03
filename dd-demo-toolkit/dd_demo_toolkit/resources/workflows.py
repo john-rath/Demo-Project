@@ -5,6 +5,7 @@ Handles deployment, deletion, and listing of Datadog Workflow Automation workflo
 """
 
 import logging
+import re
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
@@ -93,6 +94,63 @@ def _resolve_action_id(step: Dict[str, Any]) -> str:
             step.get("name", "<unnamed>"), step_type,
         )
     return "com.datadoghq.core.noop"
+
+
+# Trigger fields Datadog accepts inside `monitorTrigger` (per the Workflow
+# Automation spec schema). Everything else in the YAML trigger block, notably
+# `monitor_tags` and `conditions`, is toolkit-side metadata and is not sent.
+_MONITOR_TRIGGER_FIELDS = {"rate_limit": "rateLimit", "rateLimit": "rateLimit"}
+
+
+def workflow_handle(config: Dict[str, Any]) -> str:
+    """Return the workflow's handle: explicit YAML ``handle:`` or a slug of
+    its name (``[Retail] Block Card-Testing`` -> ``retail-block-card-testing``).
+
+    A monitor starts a monitor-triggered workflow by mentioning
+    ``@workflow-<handle>`` in its message; Datadog has no tag-based binding.
+    """
+    explicit = config.get("handle")
+    if explicit:
+        return str(explicit)
+    return re.sub(r"[^a-z0-9]+", "-", str(config.get("name", "")).lower()).strip("-")
+
+
+def load_workflow_configs(vertical_path: str) -> List[Dict[str, Any]]:
+    """Read the workflow definitions in ``<vertical_path>/workflows.yaml``.
+
+    Returns an empty list when the file is missing or unreadable (the
+    workflow deploy itself reports parse errors)."""
+    workflows_file = Path(vertical_path) / "workflows.yaml"
+    if not workflows_file.exists():
+        return []
+    try:
+        with open(workflows_file, "r") as f:
+            config = yaml.safe_load(f)
+    except (yaml.YAMLError, IOError):
+        return []
+    if not config:
+        return []
+    workflows = config if isinstance(config, list) else config.get("workflows", [])
+    return [w for w in workflows or [] if isinstance(w, dict)]
+
+
+def monitor_workflow_bindings(workflows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return ``[{handle, monitor_tags}]`` for every monitor-triggered workflow.
+
+    ``monitor_tags`` in YAML stays the source of truth for which monitors
+    start a workflow; the monitor manager turns each binding into an
+    ``@workflow-<handle>`` mention on every monitor carrying all its tags.
+    """
+    bindings = []
+    for wf in workflows:
+        trigger = wf.get("trigger") or {}
+        if not isinstance(trigger, dict) or trigger.get("type") != "monitor":
+            continue
+        monitor_tags = [str(t) for t in trigger.get("monitor_tags") or []]
+        if not monitor_tags:
+            continue
+        bindings.append({"handle": workflow_handle(wf), "monitor_tags": monitor_tags})
+    return bindings
 
 
 class WorkflowManager:
@@ -261,7 +319,7 @@ class WorkflowManager:
             attributes = {
                 "name": config["name"],
                 "description": config["description"],
-                "spec": config["spec"],
+                "spec": {"handle": workflow_handle(config), **config["spec"]},
             }
         else:
             # Build a minimal valid spec from our trigger/steps config.
@@ -351,13 +409,28 @@ class WorkflowManager:
             # GithubWebhookTrigger / etc. fields like `rateLimit`).
             raw_trigger = dict(config.get("trigger", {}) or {})
             trigger_type = raw_trigger.pop("type", "manual")
-            trigger_wrapper: Dict[str, Any] = {
-                "startStepNames": [steps_spec[0]["name"]] if steps_spec else [],
+            if trigger_type == "monitor":
+                # monitorTrigger only takes rateLimit; monitors bind through
+                # the `@workflow-<handle>` mention (see monitor_workflow_bindings).
+                raw_trigger = {
+                    _MONITOR_TRIGGER_FIELDS[k]: v
+                    for k, v in raw_trigger.items()
+                    if k in _MONITOR_TRIGGER_FIELDS
+                }
+            start_steps = [steps_spec[0]["name"]] if steps_spec else []
+            triggers: List[Dict[str, Any]] = [{
+                "startStepNames": start_steps,
                 f"{trigger_type}Trigger": raw_trigger,
-            }
+            }]
+            # An agent trigger lets Bits / the Datadog MCP start the workflow
+            # on demand (execute_datadog_workflow requires one), so a demo
+            # never waits on a monitor to fire.
+            if trigger_type not in ("agent", "workflow"):
+                triggers.append({"startStepNames": start_steps, "agentTrigger": {}})
 
             spec = {
-                "triggers": [trigger_wrapper],
+                "handle": workflow_handle(config),
+                "triggers": triggers,
                 "steps": steps_spec,
             }
 

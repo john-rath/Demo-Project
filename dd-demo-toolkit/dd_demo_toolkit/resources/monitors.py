@@ -11,6 +11,10 @@ from typing import Dict, List, Any, Optional
 
 import yaml
 
+from dd_demo_toolkit.resources.workflows import (
+    load_workflow_configs,
+    monitor_workflow_bindings,
+)
 from dd_demo_toolkit.utils.dd_api import DatadogAPIClient
 
 
@@ -32,6 +36,29 @@ def _is_synthetics_monitor(monitor: Dict[str, Any]) -> bool:
     return (monitor.get("type") or "").strip().lower() == _SYNTHETICS_MONITOR_TYPE
 
 
+def add_workflow_mentions(
+    message: str,
+    monitor_tags: List[str],
+    bindings: Optional[List[Dict[str, Any]]],
+) -> str:
+    """Append ``@workflow-<handle>`` for each binding whose ``monitor_tags``
+    are all on the monitor. Idempotent: a handle already mentioned is not
+    added again.
+
+    This is how a monitor starts a monitor-triggered workflow in Datadog;
+    the workflow's trigger cannot select monitors by tag.
+    """
+    tag_set = set(monitor_tags)
+    for binding in bindings or []:
+        if not set(binding["monitor_tags"]) <= tag_set:
+            continue
+        mention = f"@workflow-{binding['handle']}"
+        if re.search(re.escape(mention) + r"(?![A-Za-z0-9_-])", message):
+            continue
+        message = f"{message.rstrip()}\n\n{mention}" if message.strip() else mention
+    return message
+
+
 class MonitorManager:
     """Manages deployment and lifecycle of Datadog monitors."""
 
@@ -47,6 +74,7 @@ class MonitorManager:
         dry_run: bool = False,
         vertical_name: Optional[str] = None,
         notebook_url_map: Optional[Dict[str, str]] = None,
+        workflow_bindings: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Deploy monitors from a vertical.
@@ -65,6 +93,11 @@ class MonitorManager:
                 resources from a sub-directory so they remain tagged with the
                 base vertical (e.g. ``vertical:healthcare``) rather than the
                 overlay's directory name.
+            workflow_bindings: ``[{handle, monitor_tags}]`` from
+                ``monitor_workflow_bindings``. Each monitor carrying all of a
+                binding's tags gets ``@workflow-<handle>`` in its message so
+                it starts that workflow. Defaults to the bindings in the
+                sibling ``workflows.yaml``.
 
         Returns:
             Dictionary with keys:
@@ -117,6 +150,9 @@ class MonitorManager:
             logger.info("No monitors found in monitors.yaml")
             return result
 
+        if workflow_bindings is None:
+            workflow_bindings = monitor_workflow_bindings(load_workflow_configs(vertical_path))
+
         logger.info(f"Deploying {len(monitors)} monitor(s) for vertical '{vertical_name}'")
 
         for idx, monitor_config in enumerate(monitors):
@@ -125,6 +161,7 @@ class MonitorManager:
                 payload = self._build_monitor_payload(
                     monitor_config, vertical_name, tags,
                     notebook_url_map=notebook_url_map,
+                    workflow_bindings=workflow_bindings,
                 )
 
                 if dry_run:
@@ -194,6 +231,7 @@ class MonitorManager:
         vertical_name: str,
         additional_tags: Optional[Dict[str, str]] = None,
         notebook_url_map: Optional[Dict[str, int]] = None,
+        workflow_bindings: Optional[List[Dict[str, Any]]] = None,
     ) -> Dict[str, Any]:
         """
         Build a monitor payload from config.
@@ -204,6 +242,7 @@ class MonitorManager:
             additional_tags: Additional tags to add.
             notebook_url_map: Mapping of notebook name → notebook ID (int).
                 Used to wire up ``runbook_notebook_name`` as a monitor asset.
+            workflow_bindings: Workflow handles to mention (see ``deploy``).
 
         Returns:
             Monitor payload ready for API submission.
@@ -257,6 +296,11 @@ class MonitorManager:
 
         # Deduplicate
         payload["tags"] = list(dict.fromkeys(tags))
+
+        # Mention the workflows this monitor should start.
+        payload["message"] = add_workflow_mentions(
+            payload["message"], payload["tags"], workflow_bindings,
+        )
 
         # Link runbook notebook as a monitor asset
         runbook_name = config.get("runbook_notebook_name")

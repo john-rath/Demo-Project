@@ -28,10 +28,25 @@ the bits Datadog under-documents (the action ID catalog).
    per-step with `out_edges:` in YAML for non-linear flows.
 3. **The trigger `type:` selects the wrapper key, not a field inside.**
    YAML `trigger: {type: monitor, ...}` becomes
-   `{"startStepNames": [...], "monitorTrigger": {<the rest>}}`. The
-   manager strips `type:` automatically. Don't leave `type:` inside
-   `monitorTrigger` — Datadog ignores extras but the noise is
-   misleading.
+   `{"startStepNames": [...], "monitorTrigger": {...}}`. The manager
+   strips `type:` automatically. `monitorTrigger` accepts only
+   `rateLimit` (YAML `rate_limit:`); `monitor_tags:` and `conditions:`
+   are toolkit metadata and are never sent. The manager also adds an
+   `agentTrigger` so Bits / the Datadog MCP (`execute_datadog_workflow`)
+   can start the workflow on demand.
+3a. **Monitors start workflows by `@workflow-<handle>` mention, not by
+   tag.** Datadog has no tag-based monitor binding: a published
+   workflow with a monitor trigger and a top-level spec `handle` runs
+   when a monitor notification mentions `@workflow-<handle>`. The
+   manager sets `spec.handle` from YAML `handle:` or a slug of the name
+   (`[Retail] Block Card-Testing` → `retail-block-card-testing`), and
+   the monitor manager appends the mention, once, to every monitor in
+   the same `monitors.yaml` whose tags include **all** of the
+   trigger's `monitor_tags`. So `monitor_tags` is still the binding
+   source of truth; a workflow whose tags match no monitor never runs
+   (verified against the live spec schema, 2026-12-03). Monitors
+   deployed before this fix have no mention: redeploy them or add it
+   by hand.
 4. **`published: true` is added by the manager.** Don't set it in YAML;
    you'd just be overriding the default.
 5. **Do NOT set `connection_label:` unless you also ship a pre-built
@@ -148,10 +163,18 @@ workflows:
     # Trigger. `type` selects the wrapper key on the API side.
     # Supported trigger types: monitor, manual, slack, github_webhook,
     # schedule (each maps to <type>Trigger in the payload).
+    # Optional. Defaults to a slug of `name`. Monitors start this
+    # workflow by mentioning @workflow-<handle>.
+    handle: my-workflow
+
     trigger:
       type: monitor
-      monitor_tags:                # optional — bind monitors by tag
-        - "incident_domain:foo"
+      monitor_tags:                # monitors carrying ALL these tags get
+        - "incident_domain:foo"    # @workflow-<handle> in their message
+        - "signal_chain:1-root-cause"
+      rate_limit:                  # optional, the only field sent in monitorTrigger
+        count: 1
+        interval: "600s"
 
     steps:
       # Sequential auto-wiring: each step's outboundEdges points at
