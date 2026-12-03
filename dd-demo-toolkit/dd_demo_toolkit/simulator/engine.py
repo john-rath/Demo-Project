@@ -887,8 +887,10 @@ class SimulatorEngine:
             kind=SpanKind.SERVER,
             start_time=start_ns,
             end_on_exit=False,
+            # No "operation.name" attribute: Datadog uses it as the span's
+            # operation, which split each service's own requests from the
+            # calls into it (http.server.request) on the APM service page.
             attributes={
-                "operation.name": operation.name,
                 "session.id": session_id,
                 "correlation.id": correlation_id,
                 "http.method": http_method,
