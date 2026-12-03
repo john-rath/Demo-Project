@@ -801,6 +801,13 @@ every monitor in the same `monitors.yaml` carrying **all** the trigger's
 - Monitors from an older deploy have no mention and will not start the
   workflow until redeployed or edited.
 
+### 7.3a Scope multi-brand workflows to the alerting brand
+When a monitor is grouped `by {brand}` (or any tenant-like key), set
+`scope_by: brand` on its workflow so each run reads only the brand that
+alerted, and name the brand in every message
+(`{{ Steps.resolve_brand.data.label }}`). Never let one brand's alert
+produce a fleet-wide summary. See WORKFLOW_ACTIONS.md rule 3c.
+
 ### 7.4 Action IDs
 Every YAML `type:` must resolve to a Datadog-registered `actionId` or
 Datadog rejects the entire workflow create (`400 spec is invalid`).

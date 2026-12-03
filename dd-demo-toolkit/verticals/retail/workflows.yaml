@@ -1,116 +1,224 @@
-# Retail close-the-loop workflows: one per live incident. Each is triggered by
-# its cascade's monitors (by tag, STYLE_GUIDE §7.3), gathers context, decides,
-# acts, and notifies.
+# Retail close-the-loop workflows: one per live incident. Each is started by
+# its cascade's P1 monitor: the deploy appends `@workflow-<handle>` to every
+# monitor carrying all of `monitor_tags` (STYLE_GUIDE §7.3).
+#
+# KnitWell's eight brands stay separate. `scope_by: brand` makes every run
+# brand-only: a resolver step takes the brand from the monitor alert group
+# (the P1 monitors are grouped `by {brand}`), every metric query is filtered
+# to `brand:<that brand>`, and every message names the brand. A run with no
+# brand fails at the first step instead of reading all brands.
 #
 # The express-pay rollback is NOT a workflow step: Datadog Feature Flags' canary
 # guardrail ([RUM] Error count → ABORT) stops the rollout natively; its workflow
 # only gathers evidence and notifies.
 #
-# READ BEFORE DEMOING (WORKFLOW_ACTIONS.md): only the verified step types
-# (datadog_query, condition, slack_message) map to real actions. The remaining
-# "act" steps (recommender fallback, AAP blocking rule) use
-# action types that aren't in the verified catalog, so they deploy as no-ops:
-# the workflow is created, wired and published, but those steps don't execute
-# until a real action ID + connection is bound in the UI. Slack steps also need
-# a Slack connection bound before they send. No `connection_label:` on purpose
-# (rule 5). These workflows are the design artifact showing exactly how the
-# loop closes; the live signals come from the simulator plugins.
+# READ BEFORE DEMOING (WORKFLOW_ACTIONS.md): the "act" steps (recommender
+# fallback, AAP blocking rule) are no-ops until a real action + connection is
+# bound in the UI, and the Slack steps need the Slack integration's workspace
+# (`teamId`) picked in the UI before they send. No `connection_label:` on
+# purpose (rule 5).
+
+# Brand display names, shared by every workflow below.
+x-brand-labels: &brand_labels
+  ann-taylor: "Ann Taylor"
+  loft: "LOFT"
+  talbots: "Talbots"
+  chicos: "Chico's"
+  whbm: "White House Black Market"
+  soma: "Soma"
+  lane-bryant: "Lane Bryant"
+  haven-well-within: "Haven Well Within"
 
 workflows:
   - name: "[Retail] Express-Pay Canary Regression: Evidence & Notify"
-    description: "Datadog Feature Flags' canary guardrail aborts express-pay-v2 natively. When web checkout failures breach 10%, gather the failure and rollout evidence and notify checkout on-call with the RCA notebook."
+    description: "Datadog Feature Flags' canary guardrail aborts express-pay-v2 natively. When a brand's web checkout failures breach 10%, gather that brand's failure and rollout evidence and notify checkout on-call."
     trigger:
       type: monitor
       monitor_tags: ["incident_domain:checkout-release", "signal_chain:2-leading-indicator"]
+    scope_by: brand
+    scope_labels: *brand_labels
     steps:
       - name: gather_checkout_failures
         type: datadog_query
-        description: "Pull the current web checkout failure rate per brand: the symptom that fired."
+        description: "Failed web checkouts for the alerting brand: the symptom that fired."
         parameters:
-          query: "sum(last_5m):sum:retail.checkout.failures_total{device_type:web_storefront} by {brand}.as_count()"
+          time: "15m"
+          query: "sum:retail.checkout.failures_total{device_type:web_storefront}.as_count()"
+      - name: gather_checkout_orders
+        type: datadog_query
+        description: "Completed web orders for the alerting brand, the denominator of the failure rate."
+        parameters:
+          time: "15m"
+          query: "sum:retail.checkout.orders_total{device_type:web_storefront}.as_count()"
       - name: gather_flag_rollout
         type: datadog_query
-        description: "Pull the express-pay-v2 exposure per brand, as reported by the Datadog canary."
+        description: "express-pay-v2 exposure for the alerting brand, as reported by the Datadog canary."
         parameters:
-          query: "max(last_15m):max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline} by {brand}"
+          time: "15m"
+          query: "max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline}"
+      - name: summarize_evidence
+        type: javascript
+        description: "Compute the brand's 15 min failure rate, round it, and write the brand-labeled notification."
+        parameters:
+          script: |
+            const brand = $.Steps.resolve_brand.data;
+            const values = (step) => ((((step && step.series) || [])[0] || {}).pointlist || []).filter((x) => x[1] !== null).map((x) => x[1]);
+            const total = (step) => { const v = values(step); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+            const failures = total($.Steps.gather_checkout_failures);
+            const orders = total($.Steps.gather_checkout_orders);
+            const attempts = (failures || 0) + (orders || 0);
+            const failureRate = failures === null || attempts === 0 ? null : (failures / attempts) * 100;
+            const rollout = values($.Steps.gather_flag_rollout);
+            const rolloutPeak = rollout.length ? Math.max(...rollout) : null;
+            const rolloutNow = rollout.length ? rollout[rollout.length - 1] : null;
+            const pct = (v, digits) => (v === null ? "no data" : `${v.toFixed(digits)}%`);
+            const rca = brand.value === "loft"
+              ? "RCA: LOFT Web Checkout Regression notebook."
+              : `RCA: Omnichannel Journey dashboard, brand:${brand.value}.`;
+            return {
+              brand: brand.value,
+              brand_label: brand.label,
+              checkout_failures_15m: failures === null ? null : Math.round(failures),
+              checkout_orders_15m: orders === null ? null : Math.round(orders),
+              checkout_failure_rate_pct: failureRate === null ? null : Math.round(failureRate * 10) / 10,
+              flag_rollout_peak_pct: rolloutPeak === null ? null : Math.round(rolloutPeak),
+              flag_rollout_now_pct: rolloutNow === null ? null : Math.round(rolloutNow),
+              text: `🚩 ${brand.label}: express-pay-v2 canary regression. ${brand.label} web checkout failure rate is ${pct(failureRate, 1)} over the last 15 min (${failures === null ? "no data" : Math.round(failures)} failed of ${Math.round(attempts)} attempts). express-pay-v2 exposure on ${brand.label} peaked at ${pct(rolloutPeak, 0)} and is now ${pct(rolloutNow, 0)}: Datadog Feature Flags' [RUM] Error count guardrail aborts the canary automatically. ${rca}`,
+            };
       - name: notify_checkout_team
         type: slack_message
-        description: "Tell the checkout team what fired, what the canary did, and where the RCA is."
+        description: "Tell checkout on-call which brand fired, what the canary did, and where the RCA is."
         parameters:
           channel: "#checkout-oncall"
-          message: "🚩 express-pay-v2 canary regression: web checkout failures spiked during the rollout ({{steps.gather_checkout_failures.result}}). Datadog Feature Flags' [RUM] Error count guardrail aborts the canary automatically; exposure now {{steps.gather_flag_rollout.result}}%. RCA: LOFT Web Checkout Regression notebook."
+          text: "{{ Steps.summarize_evidence.data.text }}"
     tags:
       - "team:backend-engineering"
       - "incident_domain:checkout-release"
       - "workflow-type:notification"
 
   - name: "[Retail] Recommender Fallback on Stale Inventory Feed"
-    description: "When AI recommendations go out of stock because a brand's inventory feed is stale, switch that brand's recommender to curated best-sellers until the feed recovers, and notify data and AI teams. Fallback step is a no-op until bound."
+    description: "When a brand's AI recommendations go out of stock because its inventory feed is stale, switch that brand's recommender to curated best-sellers until the feed recovers, and notify data and AI teams. Fallback step is a no-op until bound."
     trigger:
       type: monitor
       monitor_tags: ["incident_domain:data-quality", "signal_chain:2-leading-indicator"]
+    scope_by: brand
+    scope_labels: *brand_labels
     steps:
       - name: gather_out_of_stock_share
         type: datadog_query
-        description: "Pull the out-of-stock share of recommendations per brand."
+        description: "Out-of-stock share of the alerting brand's recommendations."
         parameters:
-          query: "avg(last_5m):avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node} by {brand}"
+          time: "10m"
+          query: "avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node}"
       - name: gather_feed_freshness
         type: datadog_query
-        description: "Pull inventory-feed freshness per brand: the grounding data."
+        description: "Inventory-feed freshness for the alerting brand: the grounding data."
         parameters:
-          query: "max(last_10m):max:retail.data.freshness_min{device_type:data_pipeline,device_model:inventory-feed} by {brand}"
+          time: "10m"
+          query: "max:retail.data.freshness_min{device_type:data_pipeline,device_model:inventory-feed}"
+      - name: summarize_feed
+        type: javascript
+        description: "Round the evidence, decide whether the brand's feed is past its 20 min SLO, and write the notification."
+        parameters:
+          script: |
+            const brand = $.Steps.resolve_brand.data;
+            const points = (step) => (((step && step.series) || [])[0] || {}).pointlist || [];
+            const latest = (step) => { const p = points(step).filter((x) => x[1] !== null); return p.length ? p[p.length - 1][1] : null; };
+            const outOfStock = latest($.Steps.gather_out_of_stock_share);
+            const freshness = latest($.Steps.gather_feed_freshness);
+            const stale = freshness !== null && freshness > 20;
+            const oos = outOfStock === null ? "no data" : `${outOfStock.toFixed(1)}%`;
+            const fresh = freshness === null ? "no data" : `${Math.round(freshness)} min`;
+            const action = stale
+              ? `The ${brand.label} recommender is switched to curated best-sellers until the feed recovers. Data engineering: backfill the ${brand.label} inventory-feed.`
+              : `The ${brand.label} inventory feed is within its 20 min SLO, so no fallback: check the ${brand.label} recommender model and prompt version in LLM Observability.`;
+            const rca = brand.value === "talbots" ? " RCA notebook: Talbots AI Recs Regression." : "";
+            return {
+              brand: brand.value,
+              brand_label: brand.label,
+              rec_out_of_stock_pct: outOfStock === null ? null : Math.round(outOfStock * 10) / 10,
+              inventory_feed_freshness_min: freshness === null ? null : Math.round(freshness),
+              feed_stale: stale,
+              text: `📦 ${brand.label}: ${oos} of AI recommendations are out of stock; inventory feed is ${fresh} stale. ${action}${rca}`,
+            };
       - name: decide_fallback
         type: condition
-        description: "Only fall back when the inventory feed is over its freshness SLO."
+        description: "Only fall back when the brand's inventory feed is over its freshness SLO."
         parameters:
-          condition: "{{steps.gather_feed_freshness.result}} > 20"
+          conditions:
+            - comparisonOperator: istruthy
+              value: "{{ Steps.summarize_feed.data.feed_stale }}"
+          joinOperator: and
+        out_edges:
+          - branch_name: "true"
+            next_step_name: switch_to_curated_recs
+          - branch_name: "false"
+            next_step_name: notify_data_and_ai
       - name: switch_to_curated_recs
         type: http_request   # UNVERIFIED action id -> no-op until bound
-        description: "Call the recommender admin API to serve curated best-sellers for the affected brand."
-        parameters:
-          method: "POST"
-          url: "https://recs.knitwell.demo/admin/fallback"
-          body: "{\"mode\": \"curated_best_sellers\", \"reason\": \"inventory-feed stale\"}"
+        description: "Call the recommender admin API to serve curated best-sellers for the alerting brand (POST recs.knitwell.demo/admin/fallback)."
       - name: notify_data_and_ai
         type: slack_message
-        description: "Tell data engineering and AI platform what happened and what was switched."
+        readiness_gate: any
+        description: "Tell data engineering and AI platform which brand was affected and what was switched."
         parameters:
           channel: "#ai-platform"
-          message: "📦 Recommender switched to curated best-sellers: inventory feed {{steps.gather_feed_freshness.result}} min stale, {{steps.gather_out_of_stock_share.result}}% of recs out of stock. Data engineering: backfill inventory-feed. RCA notebook: Talbots AI Recs Regression."
+          text: "{{ Steps.summarize_feed.data.text }}"
     tags:
       - "team:ai-platform"
       - "incident_domain:data-quality"
       - "workflow-type:auto-remediation"
 
   - name: "[Retail] Block Card-Testing Attack at the Edge"
-    description: "On a card-testing attack against a brand's checkout, turn on the App & API Protection blocking rule for the attacking IPs, confirm declines are falling, and alert security. Blocking step is a no-op until an AAP action is bound."
+    description: "On a card-testing attack against a brand's checkout, turn on the App & API Protection blocking rule for the attacking IPs, confirm that brand's declines are falling, and alert security. Blocking step is a no-op until an AAP action is bound."
     trigger:
       type: monitor
       monitor_tags: ["incident_domain:fraud-security", "signal_chain:1-root-cause"]
+    scope_by: brand
+    scope_labels: *brand_labels
     steps:
       - name: gather_card_testing
         type: datadog_query
-        description: "Pull card-testing attempts per brand."
+        description: "Card-testing attempts against the alerting brand's checkout."
         parameters:
-          query: "sum(last_5m):sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node} by {brand}.as_count()"
+          time: "5m"
+          query: "sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node}.as_count()"
       - name: enable_blocking_rule
         type: aap_block_ips   # UNVERIFIED action id -> no-op until bound
-        description: "Enable the App & API Protection blocking rule for the card-testing IP set on the attacked brand."
-        parameters:
-          rule: "card-testing-checkout"
-          duration: "24h"
+        description: "Enable the App & API Protection card-testing-checkout blocking rule (24h) for the IPs attacking the alerting brand."
       - name: verify_declines
         type: datadog_query
-        description: "Confirm payment declines are falling after the block."
+        description: "Confirm the alerting brand's payment declines are falling after the block."
         parameters:
-          query: "avg(last_5m):avg:retail.security.payment_decline_pct{device_type:waf_edge_node} by {brand}"
+          time: "10m"
+          query: "avg:retail.security.payment_decline_pct{device_type:waf_edge_node}"
+      - name: summarize_attack
+        type: javascript
+        description: "Round the attack size and decline rate and write the brand-labeled alert."
+        parameters:
+          script: |
+            const brand = $.Steps.resolve_brand.data;
+            const points = (step) => (((step && step.series) || [])[0] || {}).pointlist || [];
+            const values = (step) => points(step).filter((x) => x[1] !== null).map((x) => x[1]);
+            const attempts = values($.Steps.gather_card_testing);
+            const declines = values($.Steps.verify_declines);
+            const total = attempts.length ? Math.round(attempts.reduce((a, b) => a + b, 0)) : null;
+            const declineNow = declines.length ? declines[declines.length - 1] : null;
+            const count = total === null ? "no data on" : total.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+            const decline = declineNow === null ? "no data" : `${declineNow.toFixed(1)}%`;
+            return {
+              brand: brand.value,
+              brand_label: brand.label,
+              card_testing_attempts_5m: total,
+              payment_decline_pct: declineNow === null ? null : Math.round(declineNow * 10) / 10,
+              text: `🚨 ${brand.label}: card-testing attack on ${brand.label} checkout, ${count} card tests in the last 5 min. Blocking rule card-testing-checkout enabled at the edge for ${brand.label}; ${brand.label} payment declines now ${decline} (baseline ~3%). Review blocked IPs in App & API Protection.`,
+            };
       - name: notify_security
         type: slack_message
-        description: "Alert security with the attack size and the block result."
+        description: "Alert security with the brand, attack size and block result."
         parameters:
           channel: "#security-oncall"
-          message: "🚨 Card-testing attack blocked at the edge: {{steps.gather_card_testing.result}} attempts in 5m. Declines now {{steps.verify_declines.result}}%. Review blocked IPs in App & API Protection."
+          text: "{{ Steps.summarize_attack.data.text }}"
     tags:
       - "team:security"
       - "incident_domain:fraud-security"

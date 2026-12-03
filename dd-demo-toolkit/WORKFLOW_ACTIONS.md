@@ -47,6 +47,34 @@ the bits Datadog under-documents (the action ID catalog).
    (verified against the live spec schema, 2026-12-03). Monitors
    deployed before this fix have no mention: redeploy them or add it
    by hand.
+3b. **Datadog checks step inputs at RUN time, not at create.** A wrong
+   parameter name deploys fine and fails the first run. The manager
+   shapes YAML to each live contract (`_adapt_parameters`, verified with
+   `get_datadog_workflow_action` 2026-12-03):
+   - `datadog_query` → `queryMetrics` with `query` + `time` (`"15m"`
+     default; a monitor-style `sum(last_5m):` prefix becomes `time: 5m`).
+     Output is `series[].pointlist`, so add a `javascript` step to turn
+     points into a rounded number before a message uses it.
+   - `slack_message` takes `text` (YAML `message:` is renamed) and needs
+     the Slack workspace `teamId`, picked in the UI or YAML `team_id:`.
+   - `condition` → `core.if` with `conditions` + `joinOperator`; branches
+     are `"true"`/`"false"`, never `"main"` (auto-wired to `"true"`).
+     A legacy `condition: "{{ X }} > 20"` string is converted.
+   - unbound no-op steps send no parameters (`core.noop` accepts none).
+   - steps have no `description` field; YAML `description:` is docs only.
+   - template roots are case-sensitive: `{{ Steps.x.y }}`, not
+     `{{steps.x.y}}` (rewritten), and a template can't end a string as
+     `}}}`.
+   - `readiness_gate: any` on a step where two branches merge.
+3c. **`scope_by: <tag key>` scopes a run to the alerting group.** For
+   per-brand (per-tenant) workflows: the manager prepends a
+   `resolve_<key>` JavaScript step that takes the value from the run
+   input or the monitor alert group (`Source.monitor.group_value`) and
+   FAILS the run if neither is set, adds a `<key>` input for on-demand
+   runs, and filters every `datadog_query` scope to `<key>:<value>`
+   (dropping `<key>` from `by {...}`). Optional `scope_labels:` maps values
+   to display names (`{{ Steps.resolve_brand.data.label }}`). The retail
+   vertical uses it so a LOFT alert produces a LOFT-only run.
 4. **`published: true` is added by the manager.** Don't set it in YAML;
    you'd just be overriding the default.
 5. **Do NOT set `connection_label:` unless you also ship a pre-built
@@ -74,7 +102,7 @@ identifies where the ID was verified.
 | YAML `type:`         | Datadog `actionId`                                | Verified via |
 |----------------------|---------------------------------------------------|--------------|
 | `noop`               | `com.datadoghq.core.noop`                         | Live tenant deploys |
-| `datadog_query`      | `com.datadoghq.dd.monitor.listMonitors`           | [Datadog API ref example](https://docs.datadoghq.com/api/latest/workflow-automation/) |
+| `datadog_query`      | `com.datadoghq.dd.metrics.queryMetrics`           | Live action catalog, AOP, 2026-12-03 (`listMonitors`, the old mapping, rejects `query` at run time) |
 | `condition`          | `com.datadoghq.core.if`                           | [Datadog flow-control docs](https://docs.datadoghq.com/actions/workflows/actions/flow_control/) |
 | `slack_message`      | `com.datadoghq.slack.send_simple_message`         | [Runa Terraform export blog](https://medium.com/runa-engineering/terraforming-datadog-workflows-0673abefe87b) |
 | `data_transform`     | `com.datadoghq.datatransformation.func`           | Runa Terraform export blog |
@@ -182,16 +210,21 @@ workflows:
       # non-linear flows.
 
       - name: gather_context
-        type: datadog_query        # mapped to com.datadoghq.dd.monitor.listMonitors
+        type: datadog_query        # mapped to com.datadoghq.dd.metrics.queryMetrics
         description: "Pull current state."
         parameters:
+          time: "15m"
           query: "max:my.metric{tag:value}"
 
       - name: decide
         type: condition            # mapped to com.datadoghq.core.if
         description: "Branch on the gathered state."
         parameters:
-          condition: "{{steps.gather_context.output.value}} > 100"
+          conditions:
+            - comparisonOperator: gt
+              leftValue: "{{ Steps.summarize.data.value }}"
+              rightValue: 100
+          joinOperator: and
         # Non-linear flow: fan out to two branches by name.
         out_edges:
           - branch_name: "true"
@@ -216,7 +249,7 @@ workflows:
         connection_label: "INTEGRATION_SLACK"  # required for Slack action
         parameters:
           channel: "#ops"
-          message: "Threshold not breached."
+          text: "Threshold not breached."
 
     tags:
       - "vertical:<vert>"          # auto-injected by manager — keep for clarity

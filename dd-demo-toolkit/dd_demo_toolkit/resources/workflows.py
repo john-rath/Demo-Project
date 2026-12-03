@@ -4,6 +4,7 @@ Workflow Automation resource manager for dd-demo-toolkit.
 Handles deployment, deletion, and listing of Datadog Workflow Automation workflows for verticals.
 """
 
+import json
 import logging
 import re
 from pathlib import Path
@@ -42,9 +43,10 @@ logger = logging.getLogger(__name__)
 _TYPE_TO_ACTION_ID = {
     # Verified against the Datadog public docs / SDK examples:
     "noop": "com.datadoghq.core.noop",
-    # Datadog Workflow Automation API reference example:
-    #   https://docs.datadoghq.com/api/latest/workflow-automation/
-    "datadog_query": "com.datadoghq.dd.monitor.listMonitors",
+    # Verified against the live action catalog (get_datadog_workflow_action,
+    # 2026-12-03). Takes `query` + `time`; listMonitors (the old mapping)
+    # rejects `query` at runtime, so every gather step failed.
+    "datadog_query": "com.datadoghq.dd.metrics.queryMetrics",
     # Datadog Workflow Logic / flow control docs page:
     #   https://docs.datadoghq.com/actions/workflows/actions/flow_control/
     "condition": "com.datadoghq.core.if",
@@ -151,6 +153,133 @@ def monitor_workflow_bindings(workflows: List[Dict[str, Any]]) -> List[Dict[str,
             continue
         bindings.append({"handle": workflow_handle(wf), "monitor_tags": monitor_tags})
     return bindings
+
+
+_QUERY_METRICS = "com.datadoghq.dd.metrics.queryMetrics"
+_SLACK_SEND = "com.datadoghq.slack.send_simple_message"
+_CORE_IF = "com.datadoghq.core.if"
+_CORE_NOOP = "com.datadoghq.core.noop"
+_JAVASCRIPT = "com.datadoghq.datatransformation.func"
+
+# `sum(last_5m):<query>` (monitor syntax) -> time "5m" + bare metric query.
+_MONITOR_WINDOW_RE = re.compile(r"^\s*\w+\(last_(\d+[smhdw])\)\s*:\s*(.*)$", re.S)
+# `{{ X }} > 20` (legacy YAML condition string) -> comparison condition.
+_LEGACY_CONDITION_RE = re.compile(r"^\s*(\{\{.*\}\})\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*$", re.S)
+_CONDITION_OPS = {">": "gt", "<": "lt", ">=": "ge", "<=": "le", "==": "eq", "!=": "ne"}
+
+
+def _normalize_templates(value: Any) -> Any:
+    """Rewrite legacy ``{{steps.X}}`` references to the runtime root
+    ``{{ Steps.X }}`` (template roots are case-sensitive)."""
+    if isinstance(value, str):
+        return re.sub(r"\{\{\s*steps\.", "{{ Steps.", value)
+    if isinstance(value, list):
+        return [_normalize_templates(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _normalize_templates(v) for k, v in value.items()}
+    return value
+
+
+def _number(text: str) -> Any:
+    try:
+        return int(text)
+    except ValueError:
+        try:
+            return float(text)
+        except ValueError:
+            return text
+
+
+def _adapt_parameters(action_id: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """Shape YAML parameters to the live action contract.
+
+    Datadog validates step inputs at RUN time, so a wrong name deploys fine
+    and then fails the run ("additionalProperties 'query' not allowed").
+    """
+    params = dict(params)
+    if action_id == _QUERY_METRICS:
+        match = _MONITOR_WINDOW_RE.match(str(params.get("query", "")))
+        if match:
+            params.setdefault("time", match.group(1))
+            params["query"] = match.group(2).strip()
+        params.setdefault("time", "15m")
+    elif action_id == _SLACK_SEND:
+        if "message" in params:
+            params.setdefault("text", params.pop("message"))
+        if "team_id" in params:
+            params.setdefault("teamId", params.pop("team_id"))
+    elif action_id == _CORE_IF:
+        legacy = params.pop("condition", None)
+        if legacy is not None and "conditions" not in params:
+            match = _LEGACY_CONDITION_RE.match(str(legacy))
+            if match:
+                params["conditions"] = [{
+                    "leftValue": match.group(1),
+                    "comparisonOperator": _CONDITION_OPS[match.group(2)],
+                    "rightValue": _number(match.group(3)),
+                }]
+            else:
+                params["conditions"] = [{"comparisonOperator": "istruthy", "value": legacy}]
+        if "join_operator" in params:
+            params.setdefault("joinOperator", params.pop("join_operator"))
+        params.setdefault("joinOperator", "and")
+    elif action_id == _CORE_NOOP:
+        # noop accepts no inputs at all; placeholder params (the URL/body an
+        # unbound HTTP step would send) would fail the run.
+        params = {}
+    return params
+
+
+def _scope_query(query: str, key: str, value: str) -> str:
+    """Filter every metric scope in ``query`` to ``key:value`` and drop
+    ``key`` from ``by {...}`` groupings, so the run sees one group only."""
+    if f"{key}:" in query:
+        return query
+
+    def _replace(match: "re.Match[str]") -> str:
+        by_clause, body = match.group(1), match.group(2)
+        if by_clause:
+            keys = [k.strip() for k in body.split(",") if k.strip() and k.strip() != key]
+            return f"{by_clause}{{{','.join(keys)}}}" if keys else ""
+        # The filter goes FIRST in the scope: a template value at the end
+        # would close as `}}}`, which the workflow template parser rejects.
+        body = body.strip()
+        if body in ("", "*"):
+            return f"{{{key}:{value} }}"
+        return f"{{{key}:{value},{body}}}"
+
+    scoped = re.sub(r"(\s+by\s*)?\{([^{}]*)\}", _replace, query)
+    return re.sub(r"\s{2,}", " ", scoped).strip()
+
+
+def _scope_resolver_step(key: str, labels: Dict[str, str], step_name: str) -> Dict[str, Any]:
+    """First step of a ``scope_by`` workflow: resolve the alerting group.
+
+    Takes the value from the run's input (on-demand runs) or the monitor
+    alert group (``Source.monitor.group_value``) and fails the run rather
+    than proceed unscoped.
+    """
+    script = (
+        f"const key = {json.dumps(key)};\n"
+        f"const labels = {json.dumps(labels, ensure_ascii=False)};\n"
+        "const monitor = ($.Source && $.Source.monitor) || {};\n"
+        "const fromList = ((monitor.group_value_list || {})[key] || [])[0];\n"
+        "const value = ($.Trigger && $.Trigger[key]) || (monitor.group_value || {})[key] || fromList;\n"
+        "if (!value) {\n"
+        "  throw new Error(`No ${key} on this run: start it from a monitor grouped by ${key} "
+        "or pass ${key}. Refusing to run across every ${key}.`);\n"
+        "}\n"
+        "if (Object.keys(labels).length && !(value in labels)) {\n"
+        "  throw new Error(`Unknown ${key} '${value}'.`);\n"
+        "}\n"
+        "return { key: key, value: value, label: labels[value] || value };"
+    )
+    return {
+        "name": step_name,
+        "action_id": _JAVASCRIPT,
+        "description": f"Resolve the alerting {key} so every step below is scoped to it.",
+        "parameters": {"script": script},
+    }
 
 
 class WorkflowManager:
@@ -342,7 +471,17 @@ class WorkflowManager:
             #      The toolkit can't materialize real connection_ids
             #      without tenant-specific config, so we only emit a
             #      `connectionLabel` when YAML supplies one explicitly.
-            raw_steps = config.get("steps", []) or []
+            raw_steps = list(config.get("steps", []) or [])
+            # `scope_by: brand` scopes the whole run to the monitor group
+            # that alerted: a resolver step goes first and every metric
+            # query is filtered to `brand:<that brand>`.
+            scope_key = config.get("scope_by")
+            scope_step = f"resolve_{scope_key}" if scope_key else None
+            scope_value = f"{{{{ Steps.{scope_step}.data.value }}}}" if scope_key else None
+            if scope_key:
+                raw_steps.insert(0, _scope_resolver_step(
+                    scope_key, dict(config.get("scope_labels") or {}), scope_step,
+                ))
             step_names = [s.get("name", f"step_{i}") for i, s in enumerate(raw_steps)]
             steps_spec = []
             for idx, step in enumerate(raw_steps):
@@ -359,6 +498,15 @@ class WorkflowManager:
                     params_array = raw_params
                 else:
                     params_array = []
+
+                action_id = _resolve_action_id(step)
+                params = _normalize_templates(
+                    {p["name"]: p["value"] for p in params_array if isinstance(p, dict) and "name" in p}
+                )
+                params = _adapt_parameters(action_id, params)
+                if scope_key and action_id == _QUERY_METRICS and "query" in params:
+                    params["query"] = _scope_query(str(params["query"]), scope_key, scope_value)
+                params_array = [{"name": k, "value": v} for k, v in params.items()]
 
                 # Build outboundEdges. Datadog expects a list of objects
                 # `{branchName, nextStepName}`. Sequential wiring uses a
@@ -380,8 +528,10 @@ class WorkflowManager:
                                 "nextStepName": entry,
                             })
                 elif idx + 1 < len(step_names):
+                    # An If step only has "true"/"false" branches; without
+                    # explicit out_edges, continue on "true".
                     outbound_edges = [{
-                        "branchName": "main",
+                        "branchName": "true" if action_id == _CORE_IF else "main",
                         "nextStepName": step_names[idx + 1],
                     }]
                 else:
@@ -389,16 +539,20 @@ class WorkflowManager:
 
                 step_spec: Dict[str, Any] = {
                     "name": step_names[idx],
-                    "actionId": _resolve_action_id(step),
+                    "actionId": action_id,
                     "parameters": params_array,
                     "outboundEdges": outbound_edges,
                 }
                 # Optional fields: only emit if YAML provides them, so
                 # we don't fight Datadog with empty/invalid defaults.
-                if "description" in step:
-                    step_spec["description"] = step["description"]
+                # Step `description:` stays YAML-only documentation: the spec
+                # schema has no step description field (validate rejects it).
                 if "connection_label" in step:
                     step_spec["connectionLabel"] = step["connection_label"]
+                if "readiness_gate" in step:
+                    # Merge point for branches: `any` runs once whichever
+                    # branch arrives (the default waits for all of them).
+                    step_spec["readinessGate"] = {"thresholdType": str(step["readiness_gate"]).upper()}
                 steps_spec.append(step_spec)
 
             # Build the trigger. The Datadog API uses a wrapper shape:
@@ -433,6 +587,19 @@ class WorkflowManager:
                 "triggers": triggers,
                 "steps": steps_spec,
             }
+            if scope_key:
+                labels = dict(config.get("scope_labels") or {})
+                parameter: Dict[str, Any] = {
+                    "name": scope_key,
+                    "type": "STRING",
+                    "description": (
+                        f"On-demand runs only: the {scope_key} to scope this run to. "
+                        f"Monitor runs take it from the alert group."
+                    ),
+                }
+                if labels:
+                    parameter["allowedValues"] = list(labels)
+                spec["inputSchema"] = {"parameters": [parameter]}
 
             attributes = {
                 "name": config["name"],
