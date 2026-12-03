@@ -111,16 +111,18 @@ def test_values_are_consistent_with_the_host_hardware(retail_services):
         p = host_profile(host)
         cores = p["logical_cores"]
         assert m["system.cpu.num_cores"] == cores
-        # Both sides are rounded to 2 dp, so norm.1 * cores carries up to 0.005 * cores.
         assert m["system.load.1"] == pytest.approx(
             m["system.load.norm.1"] * cores, abs=0.005 * cores + 0.01)
-        assert m["system.mem.total"] == p["mem_total"]
+        # MiB, like the Agent: Datadog scales system.mem.* x1024^2, so bytes
+        # showed 16 GiB hosts as 16 PiB (live, 2026-12-03).
+        assert m["system.mem.total"] == p["mem_total"] // 2 ** 20
+        assert m["system.mem.total"] in (8192, 16384, 32768)
         assert m["system.mem.used"] + m["system.mem.usable"] == m["system.mem.total"]
         assert m["system.mem.usable"] / m["system.mem.total"] == pytest.approx(
             m["system.mem.pct_usable"], abs=0.01)
         assert m["system.net.bytes_rcvd"] > m["system.net.bytes_sent"] > 0
         assert 0 <= m["system.io.util"] <= 100
-        # Byte and count metrics are whole numbers, percents one decimal.
+        # MiB / byte metrics are whole numbers, percents one decimal.
         for name in ("system.mem.total", "system.mem.used", "system.net.bytes_rcvd"):
             assert m[name] == int(m[name])
         for name in ("system.cpu.user", "system.cpu.idle", "system.io.util"):
