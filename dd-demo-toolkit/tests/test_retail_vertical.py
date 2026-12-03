@@ -38,7 +38,19 @@ PER_BRAND_TYPES = {
     "release_pipeline",
     "cloud_cost_feed",
 }
-BRAND_REGION_TYPES = {"web_storefront", "mobile_app", "pos_store_cluster"}
+BRAND_REGION_TYPES = {
+    "web_storefront",
+    "mobile_app",
+    "pos_store_cluster",
+    "pos_lane",
+    "payment_terminal",
+    "mobile_pos",
+    "rfid_reader",
+    "store_sdwan_edge",
+    "store_wifi",
+}
+# Corporate data-center platforms belong to no brand (config `location:` override).
+DATACENTER_CATEGORY = "corp_datacenter"
 
 
 @pytest.fixture(scope="module")
@@ -101,6 +113,9 @@ def test_fleet_covers_every_brand_and_region(engine, config):
     regions = set(config["locations"]["dimensions"][1]["values"])
     by_type = {}
     for device in engine.fleet:
+        if device.category == DATACENTER_CATEGORY:
+            assert "brand" not in device.location, device.type
+            continue
         key = (device.type, device.model)
         by_type.setdefault(key, set()).add((device.location["brand"], device.location["region"]))
 

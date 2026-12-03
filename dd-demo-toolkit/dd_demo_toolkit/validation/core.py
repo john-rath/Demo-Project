@@ -125,7 +125,9 @@ NO_QUERY_TYPES = frozenset(
 # Longer term these move into per-vertical products.yaml (Phase 2); until then
 # this is the single shared allowlist used by the linter AND by
 # tests/test_dashboard_query_coverage.py.
-PLATFORM_METRIC_PREFIXES = frozenset({"otelcol", "postgresql", "care.companion"})
+#   snmp.*            — Network Device Monitoring from datadog-agent-netsim
+#                       (retail-network profile: simulated store + DC devices)
+PLATFORM_METRIC_PREFIXES = frozenset({"otelcol", "postgresql", "care.companion", "snmp."})
 
 
 def iter_widgets(widgets: List[dict]) -> Iterator[Tuple[str, str, dict]]:

@@ -93,6 +93,7 @@ resources with 0 errors.
 | Data / SDLC / cost | Data, Delivery & Cloud Cost dashboard; feed freshness is part of the AI story. |
 | Live incidents | LOFT flag → checkout; Talbots stale feed → out-of-stock AI recs; Chico's card-testing attack. Each has monitors, and the first two have RCA notebooks. |
 | Close the loop | 3 workflows (flag rollback, recommender fallback, block card testing). The act steps are no-ops until a connection is bound. |
+| Stores + data centers (built 2026-12-03; NDM devices, dashboard and monitors deployed to the tenant 2026-12-03, simulator aggregates pending a merge into the live branch) | ~95 real **NDM** devices (`retail-network` profile, on by default): one sample store per brand (FortiGate 60F, FortiSwitch, 2x Aruba AP-515, Cradlepoint LTE, APC UPS, Zebra printer) plus Fort Myers DC1 and the Columbus DR colo DC2 (ASR, Palo Alto, FortiGate SD-WAN hubs, Nexus fabric, F5, NetApp, ESXi, Infoblox, ClearPass, UPS/PDU/CRAC), with LLDP topology. The simulator adds estate-wide aggregates for POS lanes, PIN pads, handhelds, RFID, SD-WAN and Wi-Fi, plus DC platforms (vSphere, Xstore Office, backups, DCIM). New **Stores & Data Centers** dashboard and 5 monitors. The vendor stack is assumed; confirm it in discovery. |
 
 Incidents run on demand: `DD_DEMO_INCIDENT_MODE=manual`, then `http://localhost:8810/_demo` or
 `make incident NAME=express-pay|stale-inventory|card-testing`. They start within 15s and shopper traffic shifts

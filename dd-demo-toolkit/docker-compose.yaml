@@ -1152,6 +1152,60 @@ services:
     profiles:
       - retail-storefront
 
+  # ===================================================================
+  # Retail network simulation — `retail-network` profile (on by default for
+  # DD_DEMO_VERTICAL=retail; DD_DEMO_RETAIL_NETWORK=false turns it off).
+  # ~95 SNMP devices (one sample store per brand + Fort Myers DC1 + Columbus
+  # DR DC2) in Network Device Monitoring with the agent's native vendor
+  # profiles, interfaces and LLDP topology. Device inventory:
+  # docker/retail_network/roster.py.
+  # ===================================================================
+  retail-netsim:
+    build: {context: ./docker/retail_network, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-netsim
+    cap_add:
+      - NET_ADMIN   # one IP alias per simulated device
+    networks:
+      retail-netsim:
+        ipv4_address: 10.240.250.10
+    restart: unless-stopped
+    profiles:
+      - retail-network
+
+  datadog-agent-netsim:
+    image: gcr.io/datadoghq/agent:latest
+    container_name: dd-demo-datadog-agent-netsim
+    depends_on:
+      - retail-netsim
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_HOSTNAME=knitwell-ndm-collector
+      - DD_APM_ENABLED=false
+      - DD_LOGS_ENABLED=false
+      - DD_PROCESS_AGENT_ENABLED=false
+      - DD_TAGS=vertical:retail dd-demo-toolkit:true env:demo
+    volumes:
+      # Generated from roster.py (walkgen.py agent-conf). A single-file mount
+      # keeps the image's snmp.d/default_profiles in place.
+      - ./docker/datadog/retail-network/snmp.yaml:/etc/datadog-agent/conf.d/snmp.d/conf.yaml:ro
+    networks:
+      retail-netsim:
+        ipv4_address: 10.240.250.11
+    restart: unless-stopped
+    profiles:
+      - retail-network
+
+networks:
+  # Device aliases live in 10.240.11-18.x (stores), .100.x (DC1) and .200.x
+  # (DC2); Docker only hands out dynamic addresses from ip_range.
+  retail-netsim:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.240.0.0/16
+          ip_range: 10.240.250.0/24
+
 volumes:
   sensing-pgdata: {}
   # Ephemeral volume shared between simulator and authorization-db-worker.

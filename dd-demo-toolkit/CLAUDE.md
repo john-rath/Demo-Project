@@ -513,6 +513,30 @@ Regression tests: `tests/test_fleet_location_distribution.py` (marginal
 coverage + topology-pair safety). Adding a location dimension in an overlay is
 therefore safe for distribution — see STYLE_GUIDE §2.3 / §10.
 
+**Per-type `location:` override (2026-12-03).** A device entry may pin, subset
+or drop dimensions after the round-robin: `location: {brand: null, region:
+[east, central]}`. The retail vertical uses it so data-center platforms carry
+no `brand`. Plugins that read `device.location[...]` must tolerate a missing
+key. Tests: `tests/test_fleet_location_override.py`.
+
+---
+
+## 6a2. Retail network simulation: real NDM devices (2026-12-03)
+
+`docker/retail_network/` simulates ~95 SNMP devices (one sample store per
+brand + two data centers) for the `retail-network` compose profile, on by
+default when `DD_DEMO_VERTICAL=retail` (Makefile and UI `_profile_args`).
+`roster.py` is the single source of truth; `walkgen.py` builds the snmpsim
+walks at image build time against the agent image's own SNMP profiles
+(multi-stage `COPY --from` the agent), plus the committed
+`docker/datadog/retail-network/snmp.yaml` (regenerate after roster edits; a
+test fails if it's stale). Each device gets its own IP alias inside the
+snmpsim container (`NET_ADMIN`) on the `retail-netsim` network; Docker's
+dynamic range is confined to `10.240.250.0/24`. Lessons: snmprec values can't
+contain `|`; Colima only shares the home directory into its VM, so bind mounts
+from `/tmp` arrive as empty directories (use `docker cp` for scratch tests);
+`agent check` needs a running agent (`docker exec`), not `docker run`.
+
 ---
 
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)

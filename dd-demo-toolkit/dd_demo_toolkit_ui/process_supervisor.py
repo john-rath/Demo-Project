@@ -499,7 +499,9 @@ class ProcessSupervisor:
         """Profile flags derived from .env, mirroring the Makefile rules:
         DD_DEMO_MOCK_FLEET=true → mock-app; DD_DEMO_DBM=true or
         DD_DEMO_SUB_VERTICAL=payment-processor → dbm;
-        DD_DEMO_AGENTIC=true → agentic (agentless LLM-Obs care companion).
+        DD_DEMO_AGENTIC=true → agentic (agentless LLM-Obs care companion);
+        DD_DEMO_RETAIL_STOREFRONT=true → retail-storefront; DD_DEMO_VERTICAL=retail
+        → retail-network unless DD_DEMO_RETAIL_NETWORK=false.
         Synthetics auto-activates if a Private Location config file exists at
         .secrets/synthetics-pl-config.json — that's the canonical signal that
         the user has set up a PL in Datadog and wants the worker running
@@ -509,7 +511,15 @@ class ProcessSupervisor:
         try:
             for line in (self.project_dir / ".env").read_text(encoding="utf-8").splitlines():
                 s = line.strip()
-                for key in ("DD_DEMO_MOCK_FLEET", "DD_DEMO_DBM", "DD_DEMO_SUB_VERTICAL", "DD_DEMO_AGENTIC"):
+                for key in (
+                    "DD_DEMO_MOCK_FLEET",
+                    "DD_DEMO_DBM",
+                    "DD_DEMO_SUB_VERTICAL",
+                    "DD_DEMO_AGENTIC",
+                    "DD_DEMO_VERTICAL",
+                    "DD_DEMO_RETAIL_STOREFRONT",
+                    "DD_DEMO_RETAIL_NETWORK",
+                ):
                     if s.startswith(key + "="):
                         flags[key] = s.split("=", 1)[1].strip().strip('"').strip("'")
         except OSError:
@@ -522,6 +532,11 @@ class ProcessSupervisor:
         if flags.get("DD_DEMO_DBM", "").lower() == "true" or \
                 flags.get("DD_DEMO_SUB_VERTICAL", "") == "payment-processor":
             profiles.append("dbm")
+        if flags.get("DD_DEMO_RETAIL_STOREFRONT", "").lower() == "true":
+            profiles.append("retail-storefront")
+        if flags.get("DD_DEMO_VERTICAL", "") == "retail" and \
+                flags.get("DD_DEMO_RETAIL_NETWORK", "").lower() != "false":
+            profiles.append("retail-network")
         # Synthetics PL worker: auto-include when the config file is present.
         # The file is gitignored and only exists once the user has created the
         # Private Location in Datadog and saved its JSON config — so its
