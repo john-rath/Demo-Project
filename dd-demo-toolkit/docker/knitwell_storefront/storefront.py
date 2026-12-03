@@ -170,7 +170,11 @@ def recs(brand: str, sku: str) -> dict:
     with _tracer.start_as_current_span(
         "product-recommender.generate",
         kind=SpanKind.CLIENT,
-        attributes={"peer.service": "product-recommendation-service", "brand": brand, "product.sku": sku},
+        attributes={
+            "peer.service": "product-recommendation-service",
+            "brand": brand,
+            "product.sku": sku,
+        },
     ) as span:
         time.sleep(random.uniform(0.15, 0.4))
         items = [{"slot": i, "in_stock": random.random() >= oos_share} for i in range(4)]
@@ -194,7 +198,11 @@ async def checkout(request: Request) -> JSONResponse:
     with _tracer.start_as_current_span(
         "payment-orchestrator.authorize",
         kind=SpanKind.CLIENT,
-        attributes={"peer.service": "payment-orchestrator", "brand": brand, "checkout.method": method},
+        attributes={
+            "peer.service": "payment-orchestrator",
+            "brand": brand,
+            "checkout.method": method,
+        },
     ) as span:
         await asyncio.sleep(latency)
         failed = random.random() < fail_rate
