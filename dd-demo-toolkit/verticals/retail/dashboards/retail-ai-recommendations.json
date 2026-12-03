@@ -1,5 +1,5 @@
 {
-  "title": "Retail: AI Recommendations & Gateway",
+  "title": "KnitWell: AI Recommendations & Gateway",
   "description": "[dd-demo-toolkit:retail] LLM-generated product recommendations by brand (CTR, conversion lift vs control, attributed revenue, cost), the candidate-model eval scorecard, and the AI gateway (spend, cache, guardrails, prompt injection). Live traces: LLM Observability → ml_app:product-recommender.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -21,9 +21,28 @@
   "widgets": [
     {
       "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
         "type": "note",
         "content": "## 🤖 AI Recommendations: is it selling more, safely, at what cost?\nSame traffic, same marketing: **conversion lift vs control** is the number that answers whether the AI helps. Traces, prompt versions and evals live in **LLM Observability → product-recommender**.",
-        "background_color": "green",
+        "background_color": "vivid_blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -32,9 +51,9 @@
         "has_padding": true
       },
       "layout": {
-        "x": 0,
+        "x": 2,
         "y": 0,
-        "width": 12,
+        "width": 10,
         "height": 2
       }
     },
@@ -272,7 +291,7 @@
       "definition": {
         "type": "note",
         "content": "### 🧪 Candidate-model scorecard: pick the model with data, not vibes",
-        "background_color": "yellow",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -574,7 +593,7 @@
       "definition": {
         "type": "note",
         "content": "### 📈 Business outcome by brand",
-        "background_color": "vivid_orange",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -847,7 +866,7 @@
       "definition": {
         "type": "note",
         "content": "### 🛡️ AI Gateway: cost and governance",
-        "background_color": "vivid_purple",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,

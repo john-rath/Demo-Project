@@ -1,5 +1,5 @@
 {
-  "title": "Retail: Stores & Data Centers (Network + Infrastructure)",
+  "title": "KnitWell: Stores & Data Centers (Network + Infrastructure)",
   "description": "[dd-demo-toolkit:retail] Store network and in-store endpoints across ~3,000 stores (retail.* aggregates) beside real Network Device Monitoring devices (snmp.*): one sample store per brand, the Fort Myers primary DC and the Columbus DR colo. Needs the retail-network compose profile (on by default for the retail vertical).",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -21,6 +21,25 @@
   "widgets": [
     {
       "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
         "type": "note",
         "content": "## 🏬 Stores & Data Centers: the network under every register\nEstate-wide health for ~3,000 stores (SD-WAN, Wi-Fi, POS lanes, PIN pads, handhelds, RFID) next to the real devices in **Network Device Monitoring**: one sample store per brand plus the Fort Myers primary data center (DC1) and the Columbus DR colo (DC2). Open NDM for device pages, interfaces and the topology map. Filter by brand/region; data-center widgets follow region only.",
         "background_color": "vivid_blue",
@@ -32,9 +51,9 @@
         "has_padding": true
       },
       "layout": {
-        "x": 0,
+        "x": 2,
         "y": 0,
-        "width": 12,
+        "width": 10,
         "height": 2
       }
     },
@@ -234,7 +253,7 @@
       "definition": {
         "type": "note",
         "content": "### 📡 Store network across the estate (all ~3,000 stores)",
-        "background_color": "yellow",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -454,7 +473,7 @@
       "definition": {
         "type": "note",
         "content": "### 🧾 POS lanes, PIN pads, handhelds, RFID",
-        "background_color": "white",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -674,7 +693,7 @@
       "definition": {
         "type": "note",
         "content": "### 🔌 Sample stores in NDM (FortiGate 60F, FortiSwitch, Aruba AP-515, Cradlepoint LTE, APC UPS, Zebra printer)",
-        "background_color": "white",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -916,7 +935,7 @@
       "definition": {
         "type": "note",
         "content": "### 🏢 Data centers: DC1 Fort Myers (primary, region east) and DC2 Columbus (DR colo, region central)",
-        "background_color": "yellow",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,

@@ -8,9 +8,28 @@
   "widgets": [
     {
       "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
         "type": "note",
         "content": "## 👑 KnitWell Portfolio: eight brands, one platform\nEvery brand on one row: revenue, checkout health, stores, AI impact and cost, side by side and on the same definitions. Click any brand to drill into the **Omnichannel Journey**, **AI Recommendations** or **Data, Delivery & Cost** dashboards.",
-        "background_color": "vivid_purple",
+        "background_color": "vivid_blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -19,9 +38,9 @@
         "has_padding": true
       },
       "layout": {
-        "x": 0,
+        "x": 2,
         "y": 0,
-        "width": 12,
+        "width": 10,
         "height": 2
       }
     },
@@ -526,7 +545,7 @@
       "definition": {
         "type": "note",
         "content": "### 🦃 Peak readiness (Cyber 5)",
-        "background_color": "vivid_orange",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,

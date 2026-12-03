@@ -1,5 +1,5 @@
 {
-  "title": "Retail: Security in the AI Era",
+  "title": "KnitWell: Security in the AI Era",
   "description": "[dd-demo-toolkit:retail] Threats against the storefronts and the AI layer, per brand: bots, credential stuffing, card testing on checkout, what the edge blocked, payment declines, and AI Guard at the gateway (prompt injection, PII redaction, policy blocks). In production these come from App & API Protection and AI Guard on the same tracers and gateway that feed the journey dashboards.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -21,9 +21,28 @@
   "widgets": [
     {
       "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
         "type": "note",
         "content": "## 🛡️ Security in the AI Era: same agents, same platform\nThe APM tracers already on checkout and the AI gateway in front of every model call double as the security sensors: **App & API Protection** for bots, credential stuffing and card testing; **AI Guard** for prompt injection and data leakage. No second agent, no second tool.",
-        "background_color": "vivid_purple",
+        "background_color": "vivid_blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -32,9 +51,9 @@
         "has_padding": true
       },
       "layout": {
-        "x": 0,
+        "x": 2,
         "y": 0,
-        "width": 12,
+        "width": 10,
         "height": 2
       }
     },
@@ -275,7 +294,7 @@
       "definition": {
         "type": "note",
         "content": "### 💳 Checkout fraud: card testing and bots",
-        "background_color": "yellow",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -448,7 +467,7 @@
       "definition": {
         "type": "note",
         "content": "### 🤖 AI Guard: the model layer",
-        "background_color": "vivid_orange",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,

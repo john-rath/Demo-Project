@@ -1,5 +1,5 @@
 {
-  "title": "Retail: Omnichannel Journey (All Brands)",
+  "title": "KnitWell: Omnichannel Journey (All Brands)",
   "description": "[dd-demo-toolkit:retail] One view of the shopper journey across all eight KnitWell brands and every channel: web, mobile app and store POS, from storefront to checkout to fulfillment, with the change and APM lenses beside the business KPIs. Filter by brand/region. Driven by retail.* metrics (make up).",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -21,6 +21,25 @@
   "widgets": [
     {
       "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
         "type": "note",
         "content": "## 🛍️ Omnichannel Journey: every brand, every channel\nBrowse → cart → checkout → fulfillment for **web, app and store POS**. Business KPIs on top, the change lens (flags, deploys) and the APM lens underneath, so one incident reads the same way to engineering, product and analytics.",
         "background_color": "vivid_blue",
@@ -32,9 +51,9 @@
         "has_padding": true
       },
       "layout": {
-        "x": 0,
+        "x": 2,
         "y": 0,
-        "width": 12,
+        "width": 10,
         "height": 2
       }
     },
@@ -301,7 +320,7 @@
       "definition": {
         "type": "note",
         "content": "### 💳 Digital checkout: which brand, which channel?",
-        "background_color": "yellow",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -540,7 +559,7 @@
       "definition": {
         "type": "note",
         "content": "### 🚩 Change + APM lens: what changed, and where did it break?",
-        "background_color": "vivid_orange",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -674,7 +693,7 @@
       "definition": {
         "type": "note",
         "content": "### 🏬 Store POS + fulfillment",
-        "background_color": "white",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,

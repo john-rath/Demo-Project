@@ -1,5 +1,5 @@
 {
-  "title": "Retail: Data, Delivery & Cloud Cost",
+  "title": "KnitWell: Data, Delivery & Cloud Cost",
   "description": "[dd-demo-toolkit:retail] The feeds behind every brand's storefront and recommender (catalog, pricing, inventory, customer-360: freshness, volume, nulls), the delivery pipeline (deploys, change failure rate, lead time, flag rollouts) and cloud cost per brand.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -21,6 +21,25 @@
   "widgets": [
     {
       "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
         "type": "note",
         "content": "## 🧱 Data, Delivery & Cloud Cost: the foundation under the journey\nStale or broken feeds become wrong prices and out-of-stock recommendations; risky changes become checkout incidents; unallocated cloud spend becomes margin. One page, per brand.",
         "background_color": "vivid_blue",
@@ -32,9 +51,9 @@
         "has_padding": true
       },
       "layout": {
-        "x": 0,
+        "x": 2,
         "y": 0,
-        "width": 12,
+        "width": 10,
         "height": 2
       }
     },
@@ -307,7 +326,7 @@
       "definition": {
         "type": "note",
         "content": "### 🧪 Data feeds: freshness, volume, quality",
-        "background_color": "yellow",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -468,7 +487,7 @@
       "definition": {
         "type": "note",
         "content": "### 🚀 Delivery: flags, deploys, DORA",
-        "background_color": "vivid_orange",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
@@ -615,7 +634,7 @@
       "definition": {
         "type": "note",
         "content": "### 💸 Cloud cost per brand",
-        "background_color": "white",
+        "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
         "show_tick": false,
