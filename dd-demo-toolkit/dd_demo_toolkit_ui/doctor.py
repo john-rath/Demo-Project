@@ -80,6 +80,9 @@ def check_op_installed() -> Check:
 
 
 def check_op_authed() -> Check:
+    if os.environ.get("DD_SECRETS_SESSION") == "1":
+        # `make shell` already resolved the secrets; don't trigger another prompt.
+        return Check("1Password CLI signed in", True, detail="secrets session active")
     if shutil.which("op") is None:
         return Check("1Password CLI signed in", False, skipped=True,
                      detail="skipped — `op` not installed")
