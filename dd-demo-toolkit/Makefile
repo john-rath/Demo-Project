@@ -29,7 +29,17 @@ RUN_FLAGS := --rm --remove-orphans
 # vars for the child process. Plain values in .env pass through unchanged,
 # so this also works during the transition period before all keys are
 # migrated to 1Password.
+#
+# Inside `make shell` (DD_SECRETS_SESSION=1) the secrets are already in the
+# environment from a single prompt, so OP_RUN only re-reads the non-secret
+# .env values and never calls `op` again.
+ifeq ($(DD_SECRETS_SESSION),1)
+OP_RUN := python3 scripts/secrets_session.py exec --
+_CHECK_OP_DEPS :=
+else
 OP_RUN := op run --env-file=.env --
+_CHECK_OP_DEPS := _check-op-live
+endif
 
 # Read active sub-vertical from .env (empty if not set).
 _SUB_VERTICAL := $(shell grep '^DD_DEMO_SUB_VERTICAL=' .env 2>/dev/null \
@@ -91,7 +101,13 @@ help: ## List available targets
 
 ## -- Secret handling ---------------------------------------------------------
 
-check-op: ## Verify the 1Password CLI is installed and authenticated
+shell: ## ★ Resolve 1Password secrets ONCE (one fingerprint) and open a shell where make never prompts again
+	@python3 scripts/secrets_session.py shell
+
+check-op: $(_CHECK_OP_DEPS) ## Verify the 1Password CLI is installed and authenticated (skipped inside `make shell`)
+	@:
+
+_check-op-live:
 	@command -v op >/dev/null || { \
 	    echo ""; \
 	    echo "  ✗ The 1Password CLI (\`op\`) is not installed."; \
