@@ -186,6 +186,8 @@ def test_other_verticals_are_unchanged(loader, no_keys):
 def test_host_meters_emit_cpu_counts_per_host(loader, no_keys, monkeypatch):
     fake = FakeMetricExporter()
     monkeypatch.setattr("dd_demo_toolkit.utils.otel.OTLPMetricExporter", lambda **kw: fake)
+    # Export is off under pytest; the exporter is in-memory, so opt back in.
+    monkeypatch.setattr("dd_demo_toolkit.utils.otel.telemetry_export_enabled", lambda: True)
     engine = SimulatorEngine(loader.load_vertical("retail"))
     hosts = {svc.host for svc in engine.services.values()} | {"retail-simulator"}
     assert len(engine.host_meter_providers) == len(hosts)

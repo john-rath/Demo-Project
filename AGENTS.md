@@ -43,6 +43,11 @@ dd-demo-toolkit/
   - `tests/test_dashboard_list_grouping.py`
   - `tests/test_monitor_teardown_synthetics.py`
   - `tests/test_fleet_location_distribution.py`
+- Tests never export telemetry: under pytest `utils.otel.telemetry_export_enabled()`
+  is False, so engines build no OTLP exporters (the live collector publishes
+  `localhost:4317`, and test engines once flooded the demo org with fake data).
+  Only patch it to True alongside in-memory exporters
+  (`tests/test_simulator_no_live_export.py`).
 - Async tests use `pytest-asyncio` in **strict** mode — mark each with
   `@pytest.mark.asyncio` (an unmarked async test silently no-ops).
 - Put new tests in `dd-demo-toolkit/tests/` named `test_*.py`. When you fix a
