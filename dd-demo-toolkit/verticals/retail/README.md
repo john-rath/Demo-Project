@@ -215,23 +215,33 @@ teardown does not delete them; they are not in `monitors.yaml`):
 
 | ID | Type | What |
 |---|---|---|
-| 351156800 | `data-jobs alert` | `inventory_feed` failed runs (OpenLineage job, `custom.ol.knitwell_feeds.job`) |
-| 351156833 | `data-quality alert`, custom SQL | Minutes since each brand's inventory last loaded (`GROUP BY brand`, `dd_value`), > 5 alerts: Talbots only, during the incident. Runs every 5 min. |
-| 351156803 | `data-quality alert`, freshness | Whole `inventory_levels` table not refreshed in 15 min (a full feed outage). It stays green during the Talbots stall on purpose: the other brands keep loading, which is why the per-brand SQL check exists. |
+| 351156833 | `data-quality alert`, custom SQL | Minutes since each brand's inventory last loaded (`GROUP BY brand`, `dd_value`, `group_by_columns: [brand]`), > 5 alerts: Talbots only, during the incident. Runs every 5 min on the Agent. Live: 8 brand groups, OK. |
+| 351156803 | `data-quality alert`, custom SQL freshness | Seconds since the newest `inventory_levels.updated_at`, > 900 alerts: a full feed outage. Postgres keeps no table last-modified time, so built-in table freshness has nothing to read; this computes it. It stays green during the Talbots stall on purpose (the other brands keep loading), which is why the per-brand check exists. Live: OK. |
+| 351156800 | `data-jobs alert` | `inventory_feed` failed runs (OpenLineage job, integration `knitwell-feeds`, alert on every failure). Accepted by the API but still **No Data** (see limits). |
+
+How Data Observability reaches the warehouse: the monitor's SQL arrives at
+`datadog-agent-retail` over Remote Configuration (product `DO_QUERY_ACTIONS`),
+the Agent merges it into its Postgres check (`agent configcheck` shows
+`Configuration source: do-query-actions` with the monitor IDs) and runs it on
+the monitor's schedule.
 
 Real limits, stated plainly:
 
-- **Data Observability for PostgreSQL is in Preview** ("Contact your Datadog
-  representative to enable it"). OpenLineage jobs, lineage and the job monitor
-  do not depend on it. Agent-collected table metadata and the two data quality
-  monitors do: the monitors' SQL is delivered to the Agent over Remote
-  Configuration and run by its Postgres check. Needs Agent 7.81.0 or later.
-- The Talbots incident lasts about 9 minutes and the custom SQL monitor runs
-  every 5 minutes, so it catches one or two evaluations. The job monitor reacts
-  to the first failed run.
-- Tables listed in the catalog right now come from the OpenLineage events
-  (`source: do-intake`); row counts, column metrics and freshness come from the
-  Agent once the Preview is on.
+- **Data Observability for PostgreSQL is in Preview.** It is usable in the AOP
+  org today (checked 2026-12-03: queries delivered to the Agent, results
+  reported, monitor groups live). It needs Agent 7.81.0 or later and Remote
+  Configuration on the org, the API key and the Agent (all three on).
+- The job monitor stays **No Data** with `job_type` `custom.ol.knitwell_feeds.job`,
+  `custom.ol.knitwell-feeds` and `custom.ol.knitwell_feeds`, although the runs and
+  failures are in Datadog (Jobs page, error spans, `data_jobs.completed_duration`
+  with `status:error`). Create it once in the UI (Monitors > New Monitor > Data
+  Observability > Job, Technology: the custom OpenLineage `knitwell-feeds` jobs,
+  filter `name:inventory_feed`, Job failure = 1), then copy its JSON here.
+- The Talbots incident lasts about 9 minutes and the SQL monitors run every
+  5 minutes, so the per-brand check catches one or two evaluations.
+- Catalog entries for the tables currently come from the OpenLineage events
+  (`source: do-intake`, no columns). Columns are in Database Monitoring
+  (schema collection) already.
 
 ## Live incidents (three, disjoint by brand, namespace, domain and time)
 
