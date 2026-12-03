@@ -83,8 +83,15 @@ _VERTICAL := $(shell grep '^DD_DEMO_VERTICAL=' .env 2>/dev/null | cut -d= -f2 | 
 _RETAIL_NET := $(shell grep '^DD_DEMO_RETAIL_NETWORK=' .env 2>/dev/null | cut -d= -f2 | tr -d ' \r')
 _RETAIL_NET_PROFILE := $(if $(filter retail,$(_VERTICAL)),$(if $(filter false,$(_RETAIL_NET)),,--profile retail-network),)
 
+# Activate the `retail-dataobs` profile whenever DD_DEMO_VERTICAL=retail, unless
+# DD_DEMO_RETAIL_DATAOBS=false. Adds the KnitWell Postgres warehouse + the feed
+# loader (real tables, OpenLineage jobs into Data Observability). The Agent that
+# watches it (datadog-agent-retail) rides the retail-storefront profile.
+_RETAIL_DO := $(shell grep '^DD_DEMO_RETAIL_DATAOBS=' .env 2>/dev/null | cut -d= -f2 | tr -d ' \r')
+_RETAIL_DO_PROFILE := $(if $(filter retail,$(_VERTICAL)),$(if $(filter false,$(_RETAIL_DO)),,--profile retail-dataobs),)
+
 # Combined profile flags for the default lifecycle targets.
-_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE)
+_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE) $(_RETAIL_DO_PROFILE)
 
 .PHONY: help check-op migrate-secrets \
         build rebuild up up-d down logs ps \

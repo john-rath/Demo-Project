@@ -539,6 +539,21 @@ from `/tmp` arrive as empty directories (use `docker cp` for scratch tests);
 
 ---
 
+## 6a3. Retail warehouse: real Data Observability (2026-12-03)
+
+`retail-dataobs` profile (on for `DD_DEMO_VERTICAL=retail` unless
+`DD_DEMO_RETAIL_DATAOBS=false`; Makefile and UI `_profile_args`):
+`retail-warehouse` (Postgres, db/schema `knitwell`) + `retail-feed-loader`
+(`docker/retail_warehouse/feed_loader.py`), watched by `datadog-agent-retail`
+(profile `retail-storefront`; also the APM receiver on 8126). The loader sends
+OpenLineage straight to `data-obs-intake.<site>/api/v1/lineage`; OL job spans
+land as `operation_name:custom.ol.knitwell_feeds.job` (integration value with
+`-` becomes `_`), and the data-jobs monitor `job_type` is that operation name.
+Data quality custom SQL monitors that return group columns must set
+`monitor_options.group_by_columns` or the API returns 400. Data Observability
+for PostgreSQL is Preview-gated; OL lineage/jobs are not. Details and monitor
+IDs: `verticals/retail/README.md`. Tests: `tests/test_retail_feed_loader.py`.
+
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)
 
 **Datadog has no API to favorite/star a dashboard.** Favorites are a per-user

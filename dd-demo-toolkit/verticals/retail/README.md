@@ -131,6 +131,7 @@ regression right away.
 | **Security in the AI Era** | Card testing, bots and credential stuffing per brand, edge blocking, payment declines, and AI Guard (prompt injection, PII, policy). |
 | **Data, Delivery & Cloud Cost** | Feed freshness, volume and nulls; DORA-style delivery; flag rollouts; cloud cost per brand. |
 | **Stores & Data Centers** | Store network and in-store endpoints across ~3,000 stores (LTE failover, SD-WAN, Wi-Fi, POS offline mode, PIN pads, handhelds, RFID) beside real NDM devices from the sample stores and both data centers. |
+| Data Observability | The real `knitwell` Postgres warehouse: catalog, lineage (inventory feed → `inventory_levels` → AI recommender → `rec_candidates`), job runs that FAIL during the Talbots stall, and data quality monitors (see below). |
 | Network Device Monitoring | ~95 real NDM devices on native vendor profiles: device pages, interfaces, SD-WAN tunnels, the topology map per store and per DC fabric (see below). |
 | Notebooks | **LOFT Web Checkout Regression RCA** (flag → checkout → revenue) and **Talbots AI Recs Regression RCA** (data → AI → revenue). |
 | RUM → **KnitWell Storefront** | Real sessions with Session Replay, the view funnel (home → category → product → cart → checkout → confirmation), `express-pay-v2` feature-flag evaluations, errors and rage clicks. |
@@ -172,6 +173,65 @@ tags above.
 Limits: the walks are static apart from counters and gauges drifting on a
 diurnal curve, so no incident plays out in NDM yet. NetFlow, SNMP traps and
 device config (NCM) are not simulated.
+
+## Warehouse and Data Observability (real tables, real lineage)
+
+On by default for the retail vertical (`retail-dataobs` compose profile;
+`DD_DEMO_RETAIL_DATAOBS=false` turns it off). It makes the Talbots incident's
+stale table real:
+
+- `retail-warehouse`: Postgres 16, database `knitwell`, schema `knitwell`:
+  `catalog_items`, `prices`, `inventory_levels` (brand, sku, size, on_hand,
+  updated_at), `customer_360`, and the recommender output `rec_candidates`.
+  Seeded for all 8 brands (40 SKUs x 5 sizes each). The `datadog` user and
+  grants follow the Data Observability PostgreSQL docs exactly
+  (`docker/retail_warehouse/init/01_knitwell.sql`).
+- `retail-feed-loader` (`docker/retail_warehouse/feed_loader.py`): once a
+  minute it upserts each feed, then runs the recommender job (top 10 in-stock
+  sizes per brand from `inventory_levels`, written to `rec_candidates` with the
+  snapshot's age). Every job sends OpenLineage START and COMPLETE/FAIL straight
+  to Datadog (`data-obs-intake`), with dataset namespace
+  `postgres://retail-warehouse:5432` and names `knitwell.knitwell.<table>`.
+- While `/cascade-state/retail-recs.json` shows the Talbots incident is not
+  `normal`, the loader skips Talbots in `inventory_levels`: those rows really
+  stop updating, the `inventory_feed` run ends in **FAIL** ("talbots inventory
+  drop not received ... 7 of 8 brands loaded"), and `rec_candidates` keeps
+  ranking Talbots sizes off the stale snapshot.
+- `datadog-agent-retail` (rides `retail-storefront`): Postgres check with
+  `dbm: true`, schema collection, `data_observability.enabled` and Remote
+  Configuration; two custom queries emit `retail.warehouse.inventory_staleness_min`
+  and `retail.warehouse.rec_snapshot_age_min` by `brand` for the dashboard. It
+  is also the APM receiver for the ddtrace storefront
+  (`DD_AGENT_HOST=datadog-agent-retail`, port 8126 on the compose network).
+
+Where to look: **Data Observability > Jobs** (job `inventory_feed`, runs and
+failures), **Lineage** (search `inventory_feed`), the catalog (PostgreSQL >
+`retail-warehouse` > `knitwell`), and the warehouse row on **KnitWell: Data,
+Delivery & Cloud Cost**.
+
+Monitors (created by API, tagged `vertical:retail team:dd-demo-retail
+incident_domain:data-quality`, deliberately NOT `dd-demo-toolkit:true` so a
+teardown does not delete them; they are not in `monitors.yaml`):
+
+| ID | Type | What |
+|---|---|---|
+| 351156800 | `data-jobs alert` | `inventory_feed` failed runs (OpenLineage job, `custom.ol.knitwell_feeds.job`) |
+| 351156833 | `data-quality alert`, custom SQL | Minutes since each brand's inventory last loaded (`GROUP BY brand`, `dd_value`), > 5 alerts: Talbots only, during the incident. Runs every 5 min. |
+| 351156803 | `data-quality alert`, freshness | Whole `inventory_levels` table not refreshed in 15 min (a full feed outage). It stays green during the Talbots stall on purpose: the other brands keep loading, which is why the per-brand SQL check exists. |
+
+Real limits, stated plainly:
+
+- **Data Observability for PostgreSQL is in Preview** ("Contact your Datadog
+  representative to enable it"). OpenLineage jobs, lineage and the job monitor
+  do not depend on it. Agent-collected table metadata and the two data quality
+  monitors do: the monitors' SQL is delivered to the Agent over Remote
+  Configuration and run by its Postgres check. Needs Agent 7.81.0 or later.
+- The Talbots incident lasts about 9 minutes and the custom SQL monitor runs
+  every 5 minutes, so it catches one or two evaluations. The job monitor reacts
+  to the first failed run.
+- Tables listed in the catalog right now come from the OpenLineage events
+  (`source: do-intake`); row counts, column metrics and freshness come from the
+  Agent once the Preview is on.
 
 ## Live incidents (three, disjoint by brand, namespace, domain and time)
 

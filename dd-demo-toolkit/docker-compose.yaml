@@ -1161,6 +1161,106 @@ services:
     profiles:
       - retail-storefront
 
+  # Shared Datadog Agent for the retail vertical (rides retail-storefront so it
+  # always runs with the storefront). Two jobs:
+  #   * APM + App & API Protection receiver for the ddtrace-instrumented
+  #     storefront: DD_AGENT_HOST=datadog-agent-retail, port 8126 on the compose
+  #     network (not published to the Mac host).
+  #   * Postgres check on retail-warehouse (profile retail-dataobs): DBM, schema
+  #     collection and Data Observability (Preview; needs Agent 7.81.0+ and
+  #     Remote Configuration on the org, the API key and the Agent).
+  # Without retail-dataobs the postgres check just reports the warehouse as
+  # unreachable; nothing else depends on it.
+  datadog-agent-retail:
+    image: gcr.io/datadoghq/agent:latest
+    container_name: dd-demo-datadog-agent-retail
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_HOSTNAME=knitwell-retail-agent
+      - DD_TAGS=vertical:retail team:dd-demo-retail env:demo dd-demo-toolkit:true
+      - DD_REMOTE_CONFIGURATION_ENABLED=true
+      - DD_APM_ENABLED=true
+      - DD_APM_NON_LOCAL_TRAFFIC=true
+      - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
+      - DD_LOGS_ENABLED=true
+      # Only containers that opt in with com.datadoghq.ad.logs labels.
+      - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=false
+      - DD_LOGS_CONFIG_AUTO_MULTI_LINE_DETECTION=false
+      - DD_LOGS_CONFIG_FORCE_AUTO_MULTI_LINE_DETECTION_V1=true
+      - DD_PROCESS_AGENT_ENABLED=false
+    expose:
+      - "8126"
+      - "8125/udp"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+      - ./docker/datadog/retail/conf.d/postgres.d:/etc/datadog-agent/conf.d/postgres.d:ro
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  # ===================================================================
+  # KnitWell warehouse — `retail-dataobs` profile (on by default for
+  # DD_DEMO_VERTICAL=retail; DD_DEMO_RETAIL_DATAOBS=false turns it off).
+  # Real Postgres tables behind the Talbots stale-inventory incident, watched
+  # by datadog-agent-retail and reported as OpenLineage jobs.
+  # ===================================================================
+  retail-warehouse:
+    image: postgres:16-alpine
+    container_name: dd-demo-retail-warehouse
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_preload_libraries=pg_stat_statements"
+      - "-c"
+      - "track_activity_query_size=4096"
+      - "-c"
+      - "pg_stat_statements.track=all"
+    environment:
+      # Demo-only credentials on the compose network (not secrets).
+      - POSTGRES_USER=knitwell
+      - POSTGRES_PASSWORD=knitwell
+      - POSTGRES_DB=knitwell
+    volumes:
+      # Schema, 8-brand seed and the datadog user (runs on an empty volume only).
+      - ./docker/retail_warehouse/init:/docker-entrypoint-initdb.d:ro
+      - retail-warehouse-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U knitwell -d knitwell"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    profiles:
+      - retail-dataobs
+
+  retail-feed-loader:
+    # Upserts every feed once a minute; skips Talbots inventory while the
+    # stale-inventory incident runs; sends OpenLineage START/COMPLETE/FAIL.
+    build: {context: ./docker/retail_warehouse, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-feed-loader
+    depends_on:
+      retail-warehouse: {condition: service_healthy}
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - PGHOST=retail-warehouse
+      - PGUSER=knitwell
+      - PGPASSWORD=knitwell
+      - PGDATABASE=knitwell
+      - OL_POSTGRES_HOST=retail-warehouse
+      - FEED_INTERVAL_SEC=60
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "knitwell-feed-loader", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail", "incident_domain:data-quality"]}]'
+    volumes:
+      - cascade-state:/cascade-state:ro   # reads retail-recs.json (Talbots incident phase)
+    restart: unless-stopped
+    profiles:
+      - retail-dataobs
+
   # ===================================================================
   # Retail network simulation — `retail-network` profile (on by default for
   # DD_DEMO_VERTICAL=retail; DD_DEMO_RETAIL_NETWORK=false turns it off).
@@ -1217,6 +1317,7 @@ networks:
 
 volumes:
   sensing-pgdata: {}
+  retail-warehouse-data: {}
   # Ephemeral volume shared between simulator and authorization-db-worker.
   # The cascade plugin writes the current phase here; the db-worker reads it
   # to choose normal vs. degraded query patterns.
