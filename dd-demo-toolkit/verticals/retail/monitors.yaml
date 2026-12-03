@@ -1,8 +1,14 @@
-# Retail monitors — the express-pay checkout cascade (signal chain), plus
+# Retail monitors: the express-pay checkout cascade (signal chain), plus
 # standalone guardrails for POS, AI recommendations, the AI gateway and the data
-# feeds. Guardrail monitors on simulator-drifted gauges sit above their
-# config range, so they stay quiet unless a plugin pushes the metric (only the
-# gpt-4o-mini hallucination monitor fires by design: that model is the weak one).
+# feeds. Guardrail monitors on simulator-drifted gauges sit above their config
+# range, so they stay quiet unless a plugin pushes the metric.
+#
+# Bits AI: priority 1 marks each incident's opening alert (LOFT checkout
+# failure, Talbots out-of-stock recs, Chico's card testing). The
+# retail-bits-investigator sidecar starts a Bits investigation on every P1
+# alert, because Auto-Investigate can't be set through the API and a redeploy
+# recreates the monitors. Every monitor carries a `service:` tag so Bits can
+# pivot into APM, logs and the Service Catalog.
 #
 # STYLE_GUIDE compliance: one threshold per query alert (§1.3, no ||/&&); no
 # percentile aggregators (§1.1 + team preference); `by {dim}` before any
@@ -18,6 +24,7 @@ monitors:
     query: "max(last_5m):max:retail.sdlc.flag_rollout_pct{device_type:release_pipeline} by {brand} > 20"
     message: "🚩 express-pay-v2 flag rolling out on {{brand.name}} ({{value}}% of traffic). Informational: watch checkout failure rate and conversion for {{brand.name}} on the Omnichannel Journey dashboard."
     tags:
+      - "service:storefront-bff"
       - "team:backend-engineering"
       - "incident_domain:checkout-release"
       - "signal_chain:1-root-cause"
@@ -28,6 +35,7 @@ monitors:
     query: "sum(last_5m):sum:retail.checkout.failures_total{device_type:web_storefront} by {brand}.as_count() / ( sum:retail.checkout.orders_total{device_type:web_storefront} by {brand}.as_count() + sum:retail.checkout.failures_total{device_type:web_storefront} by {brand}.as_count() ) * 100 > 10"
     message: "🔥 Web checkout failure rate above 10% for {{brand.name}}. Shoppers are failing at payment. Check the checkout-service and payment-orchestrator traces, then any flag or deploy on {{brand.name}} in the last 30 minutes."
     tags:
+      - "service:checkout-service"
       - "team:backend-engineering"
       - "incident_domain:checkout-release"
       - "signal_chain:2-leading-indicator"
@@ -38,6 +46,7 @@ monitors:
     query: "avg(last_3m):avg:retail.storefront.conversion_rate_pct{device_type:web_storefront} by {brand} < 2.2"
     message: "📉 Web conversion for {{brand.name}} below 2.2% (baseline ~3.2%). Revenue impact is live. Confirm against checkout failures and LCP before blaming traffic or marketing."
     tags:
+      - "service:storefront-bff"
       - "team:product"
       - "incident_domain:checkout-release"
       - "signal_chain:3-symptom"
@@ -45,19 +54,21 @@ monitors:
 
   - name: "[Retail] Checkout Service Error Rate High"
     type: "query alert"
-    query: "sum(last_10m):sum:retail.app.errors_total{service_name:checkout-service}.as_count() / sum:retail.app.requests_total{service_name:checkout-service}.as_count() * 100 > 10"
+    query: "sum(last_5m):sum:retail.app.errors_total{service_name:checkout-service}.as_count() / sum:retail.app.requests_total{service_name:checkout-service}.as_count() * 100 > 10"
     message: "🔥 checkout-service error rate above 10%. Every brand's checkout shares this service. Use APM to split errors by operation (express-pay vs submit) and correlate with the express-pay-v2 flag."
     tags:
+      - "service:checkout-service"
       - "team:backend-engineering"
       - "incident_domain:checkout-release"
       - "signal_chain:3-symptom"
-    priority: 1
+    priority: 2
 
   - name: "[Retail] Storefront Page Load (LCP) Degraded"
     type: "query alert"
-    query: "avg(last_10m):avg:retail.storefront.lcp_ms{device_type:web_storefront} by {brand} > 2500"
+    query: "avg(last_3m):avg:retail.storefront.lcp_ms{device_type:web_storefront} by {brand} > 2500"
     message: "🐢 Web LCP above 2.5s for {{brand.name}} (Core Web Vitals 'needs improvement'). Slow pages cost conversion. Check checkout and PDP latency in APM."
     tags:
+      - "service:storefront-bff"
       - "team:frontend-engineering"
       - "incident_domain:checkout-release"
       - "signal_chain:3-symptom"
@@ -69,6 +80,7 @@ monitors:
     query: "avg(last_10m):avg:retail.pos.payment_auth_latency_ms{device_type:pos_store_cluster} by {brand,region} > 650"
     message: "🐢 Store POS payment authorization above 650ms for {{brand.name}} / {{region.name}}. Lines form at the register. Check payment-orchestrator and the store network path."
     tags:
+      - "service:pos-store-gateway"
       - "team:pos-engineering"
       - "incident_domain:store-operations"
     priority: 2
@@ -78,6 +90,7 @@ monitors:
     query: "avg(last_15m):avg:retail.pos.store_sync_lag_sec{device_type:pos_store_cluster} by {brand,region} > 80"
     message: "⏱ Store-to-OMS inventory sync lag above 80s for {{brand.name}} / {{region.name}}. Online availability and BOPIS promises drift from what's on the shelf."
     tags:
+      - "service:order-management-service"
       - "team:pos-engineering"
       - "incident_domain:store-operations"
     priority: 3
@@ -88,6 +101,7 @@ monitors:
     query: "avg(last_15m):avg:retail.ai_eval.hallucination_rate_pct{device_type:rec_eval_node} by {device_model} > 6"
     message: "👻 Product-recommender hallucination rate above 6% for {{device_model.name}}: invented SKUs, prices or promo codes reaching shoppers. Compare models on the AI Recommendations dashboard before promoting this one."
     tags:
+      - "service:product-recommendation-service"
       - "team:ai-platform"
       - "incident_domain:ai-recommendation-quality"
     priority: 2
@@ -97,16 +111,18 @@ monitors:
     query: "avg(last_5m):avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node} by {brand} > 15"
     message: "📦 Over 15% of AI recommendations for {{brand.name}} are out of stock in the shopper's size. The recommender is grounded on stale inventory. Check inventory-feed freshness for {{brand.name}} before touching the model or prompt."
     tags:
+      - "service:product-recommendation-service"
       - "team:ai-platform"
       - "incident_domain:data-quality"
       - "signal_chain:2-leading-indicator"
-    priority: 2
+    priority: 1
 
   - name: "[Retail] Recommendation Conversion Lift Below Target"
     type: "query alert"
     query: "avg(last_3m):avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node} by {brand} < 5"
     message: "📉 AI recommendations' conversion lift vs control below 5% for {{brand.name}}. Same traffic, worse outcome. Check the latest prompt version and model routing in LLM Observability."
     tags:
+      - "service:product-recommendation-service"
       - "team:product"
       - "incident_domain:ai-recommendation-quality"
       - "signal_chain:3-symptom"
@@ -117,6 +133,7 @@ monitors:
     query: "avg(last_30m):avg:retail.ai_gateway.spend_usd_hourly{device_type:ai_gateway_node} by {brand} > 34"
     message: "💸 AI gateway spend for {{brand.name}} above $34/hour budget. Check cache hit rate and model routing. Is traffic going to the expensive model when the cheaper one evaluates as well?"
     tags:
+      - "service:ai-gateway"
       - "team:ai-platform"
       - "incident_domain:ai-governance"
     priority: 3
@@ -126,6 +143,7 @@ monitors:
     query: "sum(last_15m):sum:retail.ai_gateway.prompt_injection_attempts_total{device_type:ai_gateway_node} by {brand}.as_count() > 100"
     message: "🛡️ Prompt-injection attempts at the AI gateway above 100 in 15m for {{brand.name}}. AI Guard is blocking them; confirm no policy bypass and review the source sessions."
     tags:
+      - "service:ai-gateway"
       - "team:ai-platform"
       - "incident_domain:ai-governance"
     priority: 2
@@ -136,6 +154,7 @@ monitors:
     query: "max(last_15m):max:retail.data.freshness_min{device_type:data_pipeline} by {device_model,brand} > 20"
     message: "⏱ {{device_model.name}} for {{brand.name}} is over 20 minutes stale. Stale catalog, pricing or inventory data feeds wrong prices and out-of-stock recommendations to shoppers."
     tags:
+      - "service:inventory-availability-api"
       - "team:data-engineering"
       - "incident_domain:data-quality"
       - "signal_chain:1-root-cause"
@@ -146,6 +165,7 @@ monitors:
     query: "avg(last_15m):avg:retail.data.null_rate_pct{device_type:data_pipeline} by {device_model,brand} > 1.5"
     message: "🧪 Null rate above 1.5% on {{device_model.name}} for {{brand.name}}. Upstream schema or source issue; downstream recommendations and analytics are at risk."
     tags:
+      - "service:inventory-availability-api"
       - "team:data-engineering"
       - "incident_domain:data-quality"
     priority: 3
@@ -156,6 +176,7 @@ monitors:
     query: "sum(last_5m):sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node} by {brand}.as_count() > 1500"
     message: "🚨 Card-testing attack on {{brand.name}} checkout: over 1,500 small-authorization card tests in 5 minutes from rotating IPs. Confirm the App & API Protection blocking rule is active and check payment decline rate. Chargebacks and processor fines follow if it isn't blocked."
     tags:
+      - "service:payment-orchestrator"
       - "team:security"
       - "incident_domain:fraud-security"
       - "signal_chain:1-root-cause"
@@ -166,6 +187,7 @@ monitors:
     query: "avg(last_5m):avg:retail.security.payment_decline_pct{device_type:waf_edge_node} by {brand} > 8"
     message: "💳 Payment declines above 8% for {{brand.name}} (baseline ~3%). Before calling the payment processor, check for card testing and bot traffic on the Security dashboard. A decline spike is usually an attack, not an outage."
     tags:
+      - "service:payment-orchestrator"
       - "team:backend-engineering"
       - "incident_domain:fraud-security"
       - "signal_chain:3-symptom"

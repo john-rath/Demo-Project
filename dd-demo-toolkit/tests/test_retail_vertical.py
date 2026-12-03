@@ -560,3 +560,81 @@ def test_rendered_retail_assets_have_no_em_dashes():
             if "—" in line and not line.startswith("#"):
                 offenders.append(f"{f.relative_to(root)}:{n}")
     assert not offenders, f"em dashes in rendered assets: {offenders}"
+
+
+def _bits_investigator(tmp_path, monkeypatch):
+    monkeypatch.setenv("CASCADE_STATE_DIR", str(tmp_path))
+    path = Path(__file__).parent.parent / "docker" / "knitwell_storefront" / "bits_investigator.py"
+    spec = importlib.util.spec_from_file_location("retail_bits_investigator", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _alert_event(event_id, monitor_id, priority, transition_type, ts="2026-12-03T15:47:51Z"):
+    return {"attributes": {"timestamp": ts, "attributes": {
+        "evt": {"id": event_id},
+        "monitor": {"id": monitor_id, "priority": priority, "name": f"m{monitor_id}", "groups": ["brand:loft"],
+                    "transition": {"transition_type": transition_type}}}}}
+
+
+def test_bits_investigator_triggers_once_per_p1_alert(tmp_path, monkeypatch):
+    """Auto-Investigate can't be set via API and redeploys recreate monitors, so the
+    sidecar triggers Bits itself: only P1 alert transitions, each exactly once."""
+    bi = _bits_investigator(tmp_path, monkeypatch)
+    events = [
+        _alert_event("e1", 101, 1, "alert"),            # P1 alert -> investigate
+        _alert_event("e2", 101, 1, "alert recovery"),   # recovery -> ignore
+        _alert_event("e3", 202, 2, "alert"),            # P2 alert -> ignore
+        _alert_event("e4", 303, 1, "alert"),            # another P1 alert -> investigate
+    ]
+    triggered = []
+
+    def fake_call(method, path, body=None):
+        if path == "/events/search":
+            assert "vertical:retail" in body["filter"]["query"]
+            return {"data": events}
+        assert (method, path) == ("POST", "/bits-ai/investigations")
+        trig = body["data"]["attributes"]["trigger"]
+        assert body["data"]["type"] == "trigger_investigation_request"
+        assert trig["type"] == "monitor_alert_trigger"
+        triggered.append(trig["monitor_alert_trigger"])
+        return {"data": {"attributes": {"investigation_id": f"inv-{len(triggered)}"}}}
+
+    monkeypatch.setattr(bi, "_call", fake_call)
+    seen = set()
+    assert bi.poll_once(seen) == ["inv-1", "inv-2"]
+    assert triggered[0] == {"event_id": "e1", "event_ts": 1796312871000, "monitor_id": 101}
+    assert [t["monitor_id"] for t in triggered] == [101, 303]
+    assert bi.poll_once(seen) == [], "an alert already investigated must never re-trigger"
+
+
+def test_bits_investigator_failed_trigger_is_not_retried_in_a_loop(tmp_path, monkeypatch):
+    bi = _bits_investigator(tmp_path, monkeypatch)
+    calls = []
+
+    def fake_call(method, path, body=None):
+        if path == "/events/search":
+            return {"data": [_alert_event("e1", 101, 1, "alert")]}
+        calls.append(path)
+        raise RuntimeError("POST /bits-ai/investigations → 429: slow down")
+
+    monkeypatch.setattr(bi, "_call", fake_call)
+    seen = set()
+    assert bi.poll_once(seen) == [] and bi.poll_once(seen) == []
+    assert len(calls) == 1
+
+
+def test_retail_p1_monitors_open_each_incident_and_all_are_service_scoped():
+    """Bits investigates every P1, so P1 must be exactly one opening alert per incident;
+    every monitor carries a service tag so Bits can pivot into APM and logs."""
+    import yaml
+
+    monitors = yaml.safe_load((Path(__file__).parent.parent / "verticals" / VERTICAL / "monitors.yaml")
+                              .read_text())["monitors"]
+    p1 = {m["name"]: next(t for t in m["tags"] if t.startswith("incident_domain:"))
+          for m in monitors if m.get("priority") == 1}
+    assert sorted(p1.values()) == ["incident_domain:checkout-release", "incident_domain:data-quality",
+                                   "incident_domain:fraud-security"], p1
+    unscoped = [m["name"] for m in monitors if not any(t.startswith("service:") for t in m["tags"])]
+    assert not unscoped, unscoped

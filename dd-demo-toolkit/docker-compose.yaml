@@ -1097,6 +1097,25 @@ services:
     profiles:
       - retail-storefront
 
+  retail-bits-investigator:
+    # Starts a Bits AI investigation on every P1 retail monitor alert, through
+    # Datadog's trigger API (Auto-Investigate can't be set via API, and
+    # `setup --clean` recreates the monitors). Same image as the storefront.
+    build: {context: ./docker/knitwell_storefront, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-bits-investigator
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - BITS_VERTICAL=retail
+      - BITS_AUTO_INVESTIGATE=${RETAIL_BITS_AUTO_INVESTIGATE:-true}
+    volumes:
+      - cascade-state:/cascade-state   # rw: remembers which alerts were investigated
+    command: ["python", "bits_investigator.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
   retail-shopper-traffic:
     # Same Playwright image as rum-traffic-generator; only the script differs.
     build: {context: ./docker/traffic_generator, dockerfile: Dockerfile}

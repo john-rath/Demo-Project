@@ -100,17 +100,20 @@ class ExpressPayFlagRegression(IncidentPlugin):
     PEAK_FAIL_RATE = 0.35
     TROUGH_CONV = 1.4
     PEAK_ABANDON = 86.0
-    PEAK_LCP = 2600
+    # Peak web LCP: well into "needs improvement" (2.5–4s) so the 3-minute LCP
+    # monitor clears 2500ms during the impact; baseline sits near 1800ms.
+    PEAK_LCP = 3400
     # Fraction of normal checkout attempts still arriving at peak impact
     # (shoppers who bounce before checkout once conversion collapses).
     TROUGH_ATTEMPT_FACTOR = 0.7
 
     # Peak app-level multipliers published via incident_state["app_impact"].
-    # The engine emits ~1 trace per service per tick, so checkout-service needs
-    # a large multiplier (~27% error at peak) for its 10-minute error-rate
-    # monitor to clear 10% during the incident while staying near 1% otherwise.
+    # The engine emits ~1 trace per service per tick (~20 per 5 minutes), so
+    # checkout-service needs a large multiplier (~40% error at peak) for its
+    # 5-minute error-rate monitor to clear 10% with margin while staying near 1%
+    # otherwise.
     APP_IMPACT_PEAK = {
-        "checkout-service": {"error_mult": 25.0, "latency_mult": 2.2},
+        "checkout-service": {"error_mult": 40.0, "latency_mult": 2.2},
         "payment-orchestrator": {"error_mult": 3.0, "latency_mult": 1.6},
     }
 

@@ -19,7 +19,7 @@ WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY storefront.py flag_controller.py /app/
+COPY storefront.py flag_controller.py bits_investigator.py /app/
 COPY static /app/static
 COPY --from=ff /build/ff.js /app/static/ff.js
 
