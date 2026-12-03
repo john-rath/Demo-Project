@@ -331,13 +331,23 @@ class NotebookManager:
 
         # The Notebooks API doesn't support our tag keys, so match by name
         # against notebooks.yaml.  _get_expected_names handles both
-        # single-vertical and all-verticals sweeps.
+        # single-vertical and all-verticals sweeps.  Also match the
+        # `team:dd-demo-<vertical>` tag the payload sets (an allowed key), so a
+        # notebook renamed in YAML doesn't orphan its previously deployed copy.
         expected_names = self._get_expected_names(vertical_name)
+        team_tag = f"team:dd-demo-{vertical_name}" if vertical_name else None
         scope_label = f"vertical '{vertical_name}'" if vertical_name else "all toolkit-managed verticals"
-        notebooks_to_delete = [
-            n for n in notebook_list
-            if n.get("attributes", {}).get("name") in expected_names
-        ]
+
+        def _is_ours(notebook: Dict[str, Any]) -> bool:
+            attrs = notebook.get("attributes", {})
+            if attrs.get("name") in expected_names:
+                return True
+            tags = attrs.get("tags") or []
+            if team_tag is not None:
+                return team_tag in tags
+            return any(t.startswith("team:dd-demo-") for t in tags)
+
+        notebooks_to_delete = [n for n in notebook_list if _is_ours(n)]
 
         logger.info(
             f"Found {len(notebooks_to_delete)} notebook(s) to delete for {scope_label}"

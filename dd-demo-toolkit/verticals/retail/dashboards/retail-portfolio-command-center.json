@@ -1,6 +1,6 @@
 {
-  "title": "KnitWell Portfolio — Brand Command Center",
-  "description": "[dd-demo-toolkit:retail] The executive view: eight brands on one row each — digital revenue, checkout health, conversion, stores, AI impact, AI and cloud spend, data freshness — plus what's alerting right now and peak (Cyber 5) readiness.",
+  "title": "KnitWell Portfolio: Brand Command Center",
+  "description": "[dd-demo-toolkit:retail] The executive view of eight brands, one row each: digital revenue, checkout health, conversion, stores, AI impact, AI and cloud spend, data freshness, plus what's alerting right now and peak (Cyber 5) readiness.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
   "tags": [],
@@ -9,7 +9,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "## 👑 KnitWell Portfolio — eight brands, one platform\nEvery brand on one row: revenue, checkout health, stores, AI impact and cost, side by side and on the same definitions. Click any brand to drill into the **Omnichannel Journey**, **AI Recommendations** or **Data, Delivery & Cost** dashboards.",
+        "content": "## 👑 KnitWell Portfolio: eight brands, one platform\nEvery brand on one row: revenue, checkout health, stores, AI impact and cost, side by side and on the same definitions. Click any brand to drill into the **Omnichannel Journey**, **AI Recommendations** or **Data, Delivery & Cost** dashboards.",
         "background_color": "vivid_purple",
         "font_size": "14",
         "text_align": "left",

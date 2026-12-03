@@ -173,13 +173,13 @@ def run_candidate(candidate: str, dataset_name: str) -> None:
         dataset=_get_or_create_dataset(dataset_name),
         evaluators=[recommendation_relevance, inventory_grounding, invented_sku_price_or_promo,
                     brand_voice, ai_guard_refusal],
-        description=(f"KnitWell product recommender — model={profile['model']}, prompt v{profile['prompt']}. "
+        description=(f"KnitWell product recommender: model={profile['model']}, prompt v{profile['prompt']}. "
                      "Relevance, inventory grounding, invented SKU/price/promo, brand voice, AI Guard refusal."),
         config={"model_name": profile["model"], "prompt_version": profile["prompt"],
                 "cost_per_call_usd": profile["cost_per_call_usd"], "vertical": "retail"},
     )
     experiment.run()
-    log.info("experiment %s finished — %s", candidate, getattr(experiment, "url", ""))
+    log.info("experiment %s finished: %s", candidate, getattr(experiment, "url", ""))
 
 
 def main() -> None:

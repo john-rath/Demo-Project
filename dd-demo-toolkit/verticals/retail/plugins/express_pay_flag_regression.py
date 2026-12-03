@@ -135,7 +135,7 @@ class ExpressPayFlagRegression(IncidentPlugin):
         )
 
     def get_incident_name(self) -> str:
-        return "Retail — Express-Pay v2 Flag Rollout → LOFT Web Checkout Regression"
+        return "Retail: Express-Pay v2 Flag Rollout → LOFT Web Checkout Regression"
 
     def reset(self) -> None:
         self._ticks_until_next = random.randint(4, 8)

@@ -555,6 +555,13 @@ Do not add `manufacturer` or `device_type` template vars unless the
 dashboard genuinely needs to be retargeted across them. Hardcoded
 filters in the queries are clearer for purpose-built dashboards.
 
+**Every `$var` in a query must be a defined template variable.** Datadog
+sends an undefined `$region` as the literal tag `$region`, which matches
+nothing, so the widget silently renders empty. There is no deploy error.
+The retail Security dashboard shipped with `$region` in all 17 queries but
+only a `brand` variable, and every widget was blank. `dd-demo validate`
+flags this as DDD008.
+
 ### 4.4 Layout type
 Always `"layout_type": "ordered"` and `"reflow_type": "fixed"`. The
 engine teardown matches dashboards by description marker

@@ -19,7 +19,7 @@
     window.DD_RUM.onReady(function () {
       var c = window.DD_RUM_CONFIG || {};
       if (!c.applicationId || !c.clientToken) {
-        console.warn('[storefront] RUM not configured — set DD_RUM_APPLICATION_ID and DD_CLIENT_TOKEN');
+        console.warn('[storefront] RUM not configured; set DD_RUM_APPLICATION_ID and DD_CLIENT_TOKEN');
         return;
       }
       window.DD_RUM.init({
@@ -138,7 +138,7 @@ document.addEventListener('click', (e) => {
 function chrome(brand) {
   const b = BRANDS[brand];
   document.documentElement.style.setProperty('--accent', b.accent);
-  document.title = `${b.name} — KnitWell Storefront`;
+  document.title = `${b.name} | KnitWell Storefront`;
   document.getElementById('brands').innerHTML = Object.entries(BRANDS).map(([k, v]) =>
     `<a class="brand-link ${k === brand ? 'active' : ''}" data-brand="${k}" data-href="/${k}">${v.name}</a>`).join('');
   const logo = document.getElementById('logo');
@@ -226,7 +226,7 @@ async function render() {
     const express = session.flags['express-pay-v2'];
     app.innerHTML = `<h2>Checkout</h2><p class="muted">${cart.length} item(s) · $${total}</p>
       <div id="result"></div>
-      ${express ? `<p><button class="btn express" id="pay-express">⚡ Express Pay — one tap</button></p><p class="muted">or</p>` : ''}
+      ${express ? `<p><button class="btn express" id="pay-express">⚡ Express Pay (one tap)</button></p><p class="muted">or</p>` : ''}
       <p><button class="btn" id="pay-standard">Place order</button></p>`;
     const pay = async (method) => {
       rum(() => window.DD_RUM.addAction('place_order', { brand, method, value: total }));

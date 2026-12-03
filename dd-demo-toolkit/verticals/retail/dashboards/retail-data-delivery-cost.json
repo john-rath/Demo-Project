@@ -1,5 +1,5 @@
 {
-  "title": "Retail — Data, Delivery & Cloud Cost",
+  "title": "Retail: Data, Delivery & Cloud Cost",
   "description": "[dd-demo-toolkit:retail] The feeds behind every brand's storefront and recommender (catalog, pricing, inventory, customer-360: freshness, volume, nulls), the delivery pipeline (deploys, change failure rate, lead time, flag rollouts) and cloud cost per brand.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -22,7 +22,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "## 🧱 Data, Delivery & Cloud Cost — the foundation under the journey\nStale or broken feeds become wrong prices and out-of-stock recommendations; risky changes become checkout incidents; unallocated cloud spend becomes margin. One page, per brand.",
+        "content": "## 🧱 Data, Delivery & Cloud Cost: the foundation under the journey\nStale or broken feeds become wrong prices and out-of-stock recommendations; risky changes become checkout incidents; unallocated cloud spend becomes margin. One page, per brand.",
         "background_color": "vivid_blue",
         "font_size": "14",
         "text_align": "left",
@@ -306,7 +306,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "### 🧪 Data feeds — freshness, volume, quality",
+        "content": "### 🧪 Data feeds: freshness, volume, quality",
         "background_color": "yellow",
         "font_size": "14",
         "text_align": "left",
@@ -467,7 +467,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "### 🚀 Delivery — flags, deploys, DORA",
+        "content": "### 🚀 Delivery: flags, deploys, DORA",
         "background_color": "vivid_orange",
         "font_size": "14",
         "text_align": "left",

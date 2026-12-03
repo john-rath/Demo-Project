@@ -1,5 +1,5 @@
 {
-  "title": "Retail — Security in the AI Era",
+  "title": "Retail: Security in the AI Era",
   "description": "[dd-demo-toolkit:retail] Threats against the storefronts and the AI layer, per brand: bots, credential stuffing, card testing on checkout, what the edge blocked, payment declines, and AI Guard at the gateway (prompt injection, PII redaction, policy blocks). In production these come from App & API Protection and AI Guard on the same tracers and gateway that feed the journey dashboards.",
   "layout_type": "ordered",
   "reflow_type": "fixed",
@@ -10,13 +10,19 @@
       "prefix": "brand",
       "available_values": [],
       "default": "*"
+    },
+    {
+      "name": "region",
+      "prefix": "region",
+      "available_values": [],
+      "default": "*"
     }
   ],
   "widgets": [
     {
       "definition": {
         "type": "note",
-        "content": "## 🛡️ Security in the AI Era — same agents, same platform\nThe APM tracers already on checkout and the AI gateway in front of every model call double as the security sensors: **App & API Protection** for bots, credential stuffing and card testing; **AI Guard** for prompt injection and data leakage. No second agent, no second tool.",
+        "content": "## 🛡️ Security in the AI Era: same agents, same platform\nThe APM tracers already on checkout and the AI gateway in front of every model call double as the security sensors: **App & API Protection** for bots, credential stuffing and card testing; **AI Guard** for prompt injection and data leakage. No second agent, no second tool.",
         "background_color": "vivid_purple",
         "font_size": "14",
         "text_align": "left",
@@ -268,7 +274,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "### 💳 Checkout fraud — card testing and bots",
+        "content": "### 💳 Checkout fraud: card testing and bots",
         "background_color": "yellow",
         "font_size": "14",
         "text_align": "left",
@@ -441,7 +447,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "### 🤖 AI Guard — the model layer",
+        "content": "### 🤖 AI Guard: the model layer",
         "background_color": "vivid_orange",
         "font_size": "14",
         "text_align": "left",

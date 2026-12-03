@@ -158,6 +158,33 @@ def test_dashboard_wrong_namespace_is_warning(tmp_path):
     assert not any(f.severity == Severity.ERROR for f in fs)
 
 
+def test_dashboard_undefined_template_variable_is_flagged(tmp_path):
+    # The retail Security dashboard used $region with only a `brand` variable
+    # defined: Datadog sent "$region" as a literal tag and every widget was empty.
+    def dash(tvars):
+        return {
+            "title": "T",
+            "template_variables": [{"name": t, "prefix": t, "default": "*"} for t in tvars],
+            "widgets": [{
+                "definition": {
+                    "type": "timeseries", "title": "w",
+                    "requests": [{
+                        "response_format": "timeseries",
+                        "queries": [{"data_source": "metrics", "name": "q",
+                                     "query": "sum:hospital.x{$brand,$region} by {brand}.as_count()"}],
+                    }],
+                }
+            }],
+        }
+
+    p = _write(tmp_path, "dashboards/d.json", json.dumps(dash(["brand"])))
+    fs = [f for f in dashboards.validate(p, env_prefix="hospital") if f.rule_id == "DDD008"]
+    assert len(fs) == 1 and "$region" in fs[0].message and fs[0].severity == Severity.WARNING
+
+    p = _write(tmp_path, "dashboards/ok.json", json.dumps(dash(["brand", "region"])))
+    assert not [f for f in dashboards.validate(p, env_prefix="hospital") if f.rule_id == "DDD008"]
+
+
 def test_notebook_type_formulas_legend(tmp_path):
     p = _write(tmp_path, "notebooks.yaml", textwrap.dedent("""
         notebooks:

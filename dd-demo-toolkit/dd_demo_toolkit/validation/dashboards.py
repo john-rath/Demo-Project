@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import List, Optional
 
@@ -19,6 +20,9 @@ from .core import (
 )
 
 
+_TEMPLATE_VAR = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)")
+
+
 def validate(path, env_prefix: Optional[str] = None, rel: Optional[str] = None) -> List[Finding]:
     rel = rel or str(path)
     try:
@@ -28,6 +32,7 @@ def validate(path, env_prefix: Optional[str] = None, rel: Optional[str] = None) 
 
     title = data.get("title", "") or Path(path).name
     findings: List[Finding] = []
+    defined_vars = {t.get("name") for t in data.get("template_variables") or [] if isinstance(t, dict)}
 
     for wtitle, wtype, defn in iter_widgets(data.get("widgets", [])):
         if wtype in NO_QUERY_TYPES:
@@ -69,6 +74,13 @@ def validate(path, env_prefix: Optional[str] = None, rel: Optional[str] = None) 
                 if as_count_before_by(qs):
                     findings.append(Finding(Severity.ERROR, "DDD004", "dashboard",
                         "'.as_count()' before 'by {…}' in a widget query.", "§1.2", title, rel, loc))
+                # §4.3 — an undefined $var is sent literally as a tag → no data.
+                # WARNING (like DDD001): renders empty, doesn't 400 the deploy.
+                for var in sorted(set(_TEMPLATE_VAR.findall(qs)) - defined_vars):
+                    findings.append(Finding(Severity.WARNING, "DDD008", "dashboard",
+                        f"Query uses '${var}' but the dashboard defines no '{var}' template "
+                        "variable; it's sent as a literal tag and the widget renders empty.",
+                        "§4.3", title, rel, loc))
                 if has_percentile(qs):
                     findings.append(Finding(Severity.WARNING, "DDD006", "dashboard",
                         "Percentile aggregator in a widget query; prefer avg:/max: unless "

@@ -199,7 +199,7 @@ device_categories:
       count: 1
       metrics:
       - {name: retail.ai_eval.relevance_score, type: gauge, unit: "1", range: [0.72, 0.84], drift: 0.01}
-      - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [3.5, 7.5], drift: 0.2}
+      - {name: retail.ai_eval.hallucination_rate_pct, type: gauge, unit: "%", range: [3.5, 5.5], drift: 0.2}
       - {name: retail.ai_eval.brand_voice_score, type: gauge, unit: "1", range: [0.70, 0.82], drift: 0.01}
       - {name: retail.ai_eval.cost_per_1k_usd, type: gauge, unit: USD, range: [0.2, 0.4], drift: 0.01}
       - {name: retail.ai_eval.latency_ms, type: gauge, unit: ms, range: [220, 420], drift: 15.0}

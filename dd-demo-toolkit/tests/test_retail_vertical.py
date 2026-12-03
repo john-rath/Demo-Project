@@ -523,3 +523,40 @@ def test_flag_controller_reads_cleared_rule_as_idle(monkeypatch):
         "feature_flag_environments": [{"environment_id": "env-1", "allocations": None}]}}})
     assert fc.canary_state("flag-1", "env-1") == {"status": "idle", "exposure_pct": 0.0}
     assert fc._allocation_id("flag-1", "env-1") is None
+
+
+def test_storefront_async_handlers_never_block_the_event_loop():
+    """A time.sleep() in an async handler froze the whole storefront (pages and
+    /_demo) whenever express pay was degraded: sleep with asyncio in async code."""
+    import ast
+
+    path = Path(__file__).parent.parent / "docker" / "knitwell_storefront" / "storefront.py"
+    tree = ast.parse(path.read_text())
+    offenders = [
+        f"{fn.name}:{call.lineno}"
+        for fn in ast.walk(tree)
+        if isinstance(fn, ast.AsyncFunctionDef)
+        for call in ast.walk(fn)
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Attribute)
+        and call.func.attr == "sleep"
+        and isinstance(call.func.value, ast.Name)
+        and call.func.value.id == "time"
+    ]
+    assert not offenders, f"blocking time.sleep in async handlers: {offenders}"
+
+
+def test_rendered_retail_assets_have_no_em_dashes():
+    """House style: no em dashes in anything that renders in Datadog or the shop."""
+    root = Path(__file__).parent.parent
+    vdir = root / "verticals" / VERTICAL
+    files = [*sorted((vdir / "dashboards").glob("*.json")), vdir / "notebooks.yaml",
+             vdir / "workflows.yaml", vdir / "monitors.yaml", vdir / "slos.yaml",
+             root / "docker" / "knitwell_storefront" / "static" / "index.html",
+             root / "docker" / "knitwell_storefront" / "static" / "demo.html"]
+    offenders = []
+    for f in files:
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            if "—" in line and not line.startswith("#"):
+                offenders.append(f"{f.relative_to(root)}:{n}")
+    assert not offenders, f"em dashes in rendered assets: {offenders}"

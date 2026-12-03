@@ -35,7 +35,7 @@ monitors:
 
   - name: "[Retail] Storefront Conversion Rate Drop"
     type: "query alert"
-    query: "avg(last_10m):avg:retail.storefront.conversion_rate_pct{device_type:web_storefront} by {brand} < 2.2"
+    query: "avg(last_3m):avg:retail.storefront.conversion_rate_pct{device_type:web_storefront} by {brand} < 2.2"
     message: "📉 Web conversion for {{brand.name}} below 2.2% (baseline ~3.2%). Revenue impact is live. Confirm against checkout failures and LCP before blaming traffic or marketing."
     tags:
       - "team:product"
@@ -104,7 +104,7 @@ monitors:
 
   - name: "[Retail] Recommendation Conversion Lift Below Target"
     type: "query alert"
-    query: "avg(last_10m):avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node} by {brand} < 5"
+    query: "avg(last_3m):avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node} by {brand} < 5"
     message: "📉 AI recommendations' conversion lift vs control below 5% for {{brand.name}}. Same traffic, worse outcome. Check the latest prompt version and model routing in LLM Observability."
     tags:
       - "team:product"

@@ -85,7 +85,7 @@ class CardTestingAttack(IncidentPlugin):
                     self._ticks_until_next * 15 // 60)
 
     def get_incident_name(self) -> str:
-        return "Retail — Card-Testing Bot Attack on Chico's Checkout (blocked at the edge)"
+        return "Retail: Card-Testing Bot Attack on Chico's Checkout (blocked at the edge)"
 
     def reset(self) -> None:
         self._ticks_until_next = random.randint(125, 135)

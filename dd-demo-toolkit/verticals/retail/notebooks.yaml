@@ -7,7 +7,7 @@
 notebooks:
 
   - id: "retail-loft-checkout-flag-rca"
-    name: "🛍️ LOFT Web Checkout Regression — RCA (flag → checkout → revenue)"
+    name: "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
     type: investigation
     description: "LOFT web conversion drop traced to the express-pay-v2 feature-flag rollout. Walk: conversion drop → isolate to LOFT web (not app, not POS, not other brands) → checkout failure rate → checkout-service errors in APM → flag rollout timing → rollback. Closes with revenue impact."
     time_range: "1h"
@@ -20,7 +20,7 @@ notebooks:
           definition:
             type: "markdown"
             text: |
-              # LOFT Web Checkout Regression — RCA
+              # LOFT Web Checkout Regression RCA
 
               **Symptom:** the *Storefront Conversion Rate Drop* monitor fired for
               **LOFT** during peak. Marketing says traffic is normal.
@@ -34,7 +34,7 @@ notebooks:
               that caused it in a few minutes.
 
               ---
-              ## Step 1 — Confirm the symptom: which brand?
+              ## Step 1: Confirm the symptom (which brand?)
         type: "notebook_cells"
 
       - attributes:
@@ -65,7 +65,7 @@ notebooks:
               platform, checkout service and payment stack, and they're flat. So
               this isn't a platform-wide outage.
 
-              ## Step 2 — Which channel? Web vs app vs store
+              ## Step 2: Which channel? Web vs app vs store
         type: "notebook_cells"
 
       - attributes:
@@ -109,7 +109,7 @@ notebooks:
               app and stores read the same feeds) and points at something specific
               to the web checkout path.
 
-              ## Step 3 — Is it checkout?
+              ## Step 3: Is it checkout?
         type: "notebook_cells"
 
       - attributes:
@@ -143,7 +143,7 @@ notebooks:
               **before** conversion moves. That ordering is the tell: shoppers who
               fail at payment abandon, and conversion follows.
 
-              ## Step 4 — Where in the stack? (APM)
+              ## Step 4: Where in the stack? (APM)
         type: "notebook_cells"
 
       - attributes:
@@ -182,7 +182,7 @@ notebooks:
               `resource_name`: the errors sit on **POST /api/checkout/express-pay**,
               the new flow.
 
-              ## Step 5 — What changed?
+              ## Step 5: What changed?
         type: "notebook_cells"
 
       - attributes:
@@ -215,7 +215,7 @@ notebooks:
               `@feature_flags.express-pay-v2:on`: every express-pay error is on a
               flagged session, and the `off` sessions check out normally.
 
-              ## Step 6 — Rule out the look-alikes
+              ## Step 6: Rule out the look-alikes
 
               | Hypothesis | Evidence | Verdict |
               |---|---|---|
@@ -225,7 +225,7 @@ notebooks:
               | Payment processor down | POS auth latency normal; other brands' checkouts succeed | ❌ |
               | **express-pay-v2 flag on LOFT web** | Rollout precedes failures; errors on the express-pay endpoint; only LOFT web affected | ✅ |
 
-              ## Step 7 — Remediation: roll the flag back
+              ## Step 7: Remediation (roll the flag back)
 
               Setting express-pay-v2 back to 0% on LOFT in Datadog Feature Flags
               ends the incident. Run it as a **canary** with the native
@@ -302,7 +302,7 @@ notebooks:
         type: "notebook_cells"
 
   - id: "retail-talbots-stale-inventory-recs-rca"
-    name: "🧠 Talbots AI Recs Regression — RCA (data → AI → revenue)"
+    name: "🧠 Talbots AI Recs Regression RCA (data → AI → revenue)"
     type: investigation
     description: "Talbots AI-recommendation conversion lift collapse traced to a stalled inventory feed. Walk: lift drop → clicks still fine → out-of-stock share of recommendations → inventory-feed freshness and volume → root cause in the data layer, not the model. Closes with why data observability belongs in AI observability."
     time_range: "1h"
@@ -315,7 +315,7 @@ notebooks:
           definition:
             type: "markdown"
             text: |
-              # Talbots AI Recs Regression — RCA
+              # Talbots AI Recs Regression RCA
 
               **Symptom:** *Recommendation Conversion Lift Below Target* fired for
               **Talbots**. Same traffic, same marketing, but the AI recommendations
@@ -329,7 +329,7 @@ notebooks:
               that grounds it, and the business outcome, all on one timeline.
 
               ---
-              ## Step 1 — Confirm the symptom
+              ## Step 1: Confirm the symptom
         type: "notebook_cells"
 
       - attributes:
@@ -359,7 +359,7 @@ notebooks:
               Only **Talbots** drops; the other seven brands run the same
               recommender, models and prompts. So it's unlikely to be the model.
 
-              ## Step 2 — Shoppers still click
+              ## Step 2: Shoppers still click
         type: "notebook_cells"
 
       - attributes:
@@ -395,7 +395,7 @@ notebooks:
               In LLM Observability (`ml_app:product-recommender`) the same thing
               shows up as failed **inventory_grounding** evals.
 
-              ## Step 3 — Walk upstream to the grounding data
+              ## Step 3: Walk upstream to the grounding data
         type: "notebook_cells"
 
       - attributes:
@@ -443,7 +443,7 @@ notebooks:
               half the expected rows. Catalog, pricing and customer-360 feeds are
               healthy.
 
-              ## Step 4 — Rule out the look-alikes
+              ## Step 4: Rule out the look-alikes
 
               | Hypothesis | Evidence | Verdict |
               |---|---|---|
@@ -453,7 +453,7 @@ notebooks:
               | Traffic drop | Sessions and rec requests normal | ❌ |
               | **Stale Talbots inventory feed** | Freshness and volume break first, then out-of-stock recs, then lift | ✅ |
 
-              ## Step 5 — Business impact
+              ## Step 5: Business impact
         type: "notebook_cells"
 
       - attributes:

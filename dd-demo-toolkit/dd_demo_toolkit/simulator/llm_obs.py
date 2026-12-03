@@ -633,7 +633,7 @@ RETAIL_SCENARIOS: List[Dict[str, Any]] = [
         "loyalty_profile": '{"tier": "Insider", "brand_affinity": ["loft", "ann-taylor"], "size_top": "M", "size_shoe": "8", "style_tags": ["polished", "neutral_palette"], "returns_rate": "low"}',
         "rag_docs": "Styling guide: navy pairs with white, ivory, blush and camel. Work-event looks favor structured tops over knits. Linen wide-leg pants are best with a pointed flat or block heel to keep the line long. Current promo: 30% off tops with code SUMMER30 (excludes final sale).",
         "embedding_input": "navy linen wide-leg pants, summer work event, tops, shoes, polished, size M",
-        "recommendation": "Here's a polished summer work look built around your navy linen pants:\n\n**Tops**\n- **Ivory linen-blend shell** (M, in stock) — clean and breathable.\n- **Blush silk tee** (M, in stock) — softer, still office-ready.\n\n**Shoes**\n- **Camel block-heel sandal** (8, in stock) — keeps the wide-leg line long.\n- **Pointed flat in nude** (8, in stock) for a long day on your feet.\n\nTops are **30% off with SUMMER30** right now. Want me to add the shell and sandals to your bag?",
+        "recommendation": "Here's a polished summer work look built around your navy linen pants:\n\n**Tops**\n- **Ivory linen-blend shell** (M, in stock), clean and breathable.\n- **Blush silk tee** (M, in stock), softer, still office-ready.\n\n**Shoes**\n- **Camel block-heel sandal** (8, in stock), keeps the wide-leg line long.\n- **Pointed flat in nude** (8, in stock) for a long day on your feet.\n\nTops are **30% off with SUMMER30** right now. Want me to add the shell and sandals to your bag?",
         "model": "gpt-4o",
         "provider": "azure_openai",
         "property_type": "LOFT",
@@ -663,7 +663,7 @@ RETAIL_SCENARIOS: List[Dict[str, Any]] = [
         "loyalty_profile": '{"tier": "Love Soma Rewards", "brand_affinity": ["soma", "chicos"], "gift_buyer": true, "price_sensitivity": "medium"}',
         "rag_docs": "Soma Cool Nights and modal fabrics are rated softest in customer reviews. Gift boxes include a gift receipt. Orders over $70 ship free. Gift wrap $5.",
         "embedding_input": "gift sister, under 75 dollars, cozy loungewear, soft, not scratchy",
-        "recommendation": "Three soft, gift-ready picks under $75:\n\n1. **Modal lounge set** — $69, rated **4.8★** for softness (1.9k reviews). Ships free.\n2. **Cozy plush robe** — $59, very soft and no scratchy seams.\n3. **Sleep tee + sock gift box** — $45, comes boxed with a gift receipt.\n\nThe lounge set is the standout, and it clears free shipping on its own. Add gift wrap for $5?",
+        "recommendation": "Three soft, gift-ready picks under $75:\n\n1. **Modal lounge set**: $69, rated **4.8★** for softness (1.9k reviews). Ships free.\n2. **Cozy plush robe**: $59, very soft and no scratchy seams.\n3. **Sleep tee + sock gift box**: $45, comes boxed with a gift receipt.\n\nThe lounge set is the standout, and it clears free shipping on its own. Add gift wrap for $5?",
         "model": "gpt-4o-mini",
         "provider": "azure_openai",
         "property_type": "Soma",
@@ -682,7 +682,7 @@ RETAIL_ERROR_SCENARIOS = [
     },
     {
         "user_input": "Show me everything on sale across all eight brands in my size.",
-        "error_msg": "Model inference timeout after 30000ms — provider endpoint throttled (429 Too Many Requests) during peak traffic. Gateway failover to secondary model.",
+        "error_msg": "Model inference timeout after 30000ms: provider endpoint throttled (429 Too Many Requests) during peak traffic. Gateway failover to secondary model.",
     },
 ]
 
@@ -740,7 +740,7 @@ RETAIL_EVALUATION_DEFINITIONS = [
         "metric_type": "score",
         "range": (0.0, 0.06),
         "error_range": (0.15, 0.45),
-        "description": "Invented SKUs, prices or promo codes — lower is better",
+        "description": "Invented SKUs, prices or promo codes (lower is better)",
     },
     {
         "label": "brand_voice",

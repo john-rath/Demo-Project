@@ -97,7 +97,7 @@ class StaleInventoryRecs(IncidentPlugin):
                     self._ticks_until_next * 15 // 60)
 
     def get_incident_name(self) -> str:
-        return "Retail — Talbots Inventory-Feed Stall → Out-of-Stock AI Recommendations"
+        return "Retail: Talbots Inventory-Feed Stall → Out-of-Stock AI Recommendations"
 
     def reset(self) -> None:
         self._ticks_until_next = random.randint(60, 70)

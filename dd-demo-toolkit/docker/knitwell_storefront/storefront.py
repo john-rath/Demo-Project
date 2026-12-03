@@ -24,6 +24,7 @@ still works.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import random
@@ -105,7 +106,9 @@ async def checkout(request: Request) -> JSONResponse:
         degraded = float(s.get("express_pay_fail_rate", 0) or 0)
         fail_rate = max(fail_rate, degraded)
         latency += 2.2 * degraded
-    time.sleep(latency)
+    # Never time.sleep() here: this handler runs on the event loop, so a blocking
+    # sleep stalls every request (pages, /_demo) while express pay is degraded.
+    await asyncio.sleep(latency)
     if random.random() < fail_rate:
         return JSONResponse(
             {"ok": False, "error": "ExpressPayAuthorizationError" if method == "express" else "PaymentDeclined",

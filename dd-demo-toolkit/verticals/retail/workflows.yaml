@@ -17,7 +17,7 @@
 # loop closes; the live signals come from the simulator plugins.
 
 workflows:
-  - name: "[Retail] Express-Pay Canary Regression — Evidence & Notify"
+  - name: "[Retail] Express-Pay Canary Regression: Evidence & Notify"
     description: "Datadog Feature Flags' canary guardrail aborts express-pay-v2 natively. When web checkout failures breach 10%, gather the failure and rollout evidence and notify checkout on-call with the RCA notebook."
     trigger:
       type: monitor

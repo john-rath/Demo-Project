@@ -1,4 +1,4 @@
-# Retail vertical — multi-brand omnichannel (flagship: KnitWell Group)
+# Retail vertical: multi-brand omnichannel (flagship: KnitWell Group)
 
 Eight brands (Ann Taylor, LOFT, Talbots, Chico's, White House Black Market,
 Soma, Lane Bryant, Haven Well Within) on one platform, across web, mobile app
@@ -71,7 +71,7 @@ Canary mechanics learned the hard way:
 
 | Asset | Use it to show |
 |---|---|
-| **KnitWell Portfolio — Brand Command Center** | The executive view: one row per brand with revenue, checkout success, conversion, stores, AI lift, AI and cloud spend, and feed freshness; what's alerting now; Cyber 5 readiness. |
+| **KnitWell Portfolio: Brand Command Center** | The executive view: one row per brand with revenue, checkout success, conversion, stores, AI lift, AI and cloud spend, and feed freshness; what's alerting now; Cyber 5 readiness. |
 | **Omnichannel Journey** | Every brand × channel: conversion, checkout, POS, fulfillment, with flags/deploys and APM beside the business KPIs. |
 | **AI Recommendations & Gateway** | Lift vs control, AI revenue, out-of-stock grounding, the model scorecard, and gateway spend and guardrails. |
 | **Security in the AI Era** | Card testing, bots and credential stuffing per brand, edge blocking, payment declines, and AI Guard (prompt injection, PII, policy). |
