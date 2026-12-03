@@ -83,6 +83,15 @@ TRACED_PATHS = ("/api/checkout", "/api/recs", "/api/assistant")
 # the /_demo page polling, static config). AAP-flagged ones are always kept.
 UNTRACED_PREFIXES = ("/healthz", "/config.js", "/ff.js", "/_demo", "/api/demo/")
 API_SERVICE = os.getenv("DD_SERVICE", "knitwell-storefront-api")
+# `brand` span tag values (the vertical's existing tag key): every span of a
+# request carries the brand it was for, so APM, AAP and LLM Observability split
+# by brand instead of pooling all eight.
+BRANDS = frozenset(assistant.BRANDS)
+# ddtrace stamps DD_HOSTNAME only on brand-new root spans, so traces that
+# continue a RUM traceparent would land on the Agent's host; the trace
+# processor stamps the service entry span of those too.
+REPORT_HOST = (os.getenv("DD_HOSTNAME", "")
+               if os.getenv("DD_TRACE_REPORT_HOSTNAME", "").lower() in ("1", "true") else "")
 
 # BINs from the stolen-card lists the card-testing bot works through. The
 # simulated issuer declines most of them, as a real issuer would; real shoppers
@@ -121,22 +130,52 @@ def _span(name: str, peer_service: str, **tags):
         span.set_tag("span.kind", "client")
         span.set_tag("peer.service", peer_service)
         for key, value in tags.items():
-            span.set_tag(key, value)
+            if key != "brand" or value in BRANDS:
+                span.set_tag(key, value)
         yield span
+
+
+def _brand_from_path(path: str):
+    first = (path or "").lstrip("/").split("/", 1)[0]
+    return first if first in BRANDS else None
+
+
+def _local_root(trace):
+    """The service entry span. With a RUM traceparent it has a parent (the
+    browser span), so look for the span whose parent isn't in this chunk."""
+    ids = {s.span_id for s in trace}
+    return next((s for s in trace if s.parent_id not in ids), trace[0])
 
 
 def _drop_noise_filter():
     from ddtrace.trace import TraceFilter
 
-    class DropNoise(TraceFilter):
-        def process_trace(self, trace):
-            if not trace or any(s.get_tag("appsec.event") == "true" for s in trace):
-                return trace
-            root = next((s for s in trace if s.parent_id is None), trace[0])
-            path = root.get_tag("http.route") or urlparse(root.get_tag("http.url") or "").path
-            return None if path.startswith(UNTRACED_PREFIXES) else trace
+    class BrandAndNoise(TraceFilter):
+        """Drops housekeeping traces; copies the request's `brand` onto every
+        span in the trace (framework, LLM Observability and AI Guard spans too);
+        stamps the reported host on RUM-continued traces."""
 
-    return DropNoise()
+        def process_trace(self, trace):
+            if not trace:
+                return trace
+            root = _local_root(trace)
+            appsec = any(s.get_tag("appsec.event") == "true" for s in trace)
+            path = root.get_tag("http.route") or urlparse(root.get_tag("http.url") or "").path
+            if not appsec and path.startswith(UNTRACED_PREFIXES):
+                return None
+            # Requests AAP blocks never reach the handler: fall back to the
+            # page the request came from (Referer), which AAP records.
+            brand = root.get_tag("brand") or _brand_from_path(
+                urlparse(root.get_tag("http.request.headers.referer") or "").path)
+            if brand:
+                for span in trace:
+                    if not span.get_tag("brand"):
+                        span.set_tag("brand", brand)
+            if REPORT_HOST and not root.get_tag("_dd.hostname"):
+                root.set_tag("_dd.hostname", REPORT_HOST)
+            return trace
+
+    return BrandAndNoise()
 
 
 def setup_tracing(tracer=None, trace_processors=()) -> bool:
@@ -180,6 +219,24 @@ def _new_ai_guard_client():
 setup_tracing()
 
 app = FastAPI(title="KnitWell Storefront")
+
+
+def _tag_brand(brand) -> None:
+    """Set `brand` on the request's service entry span (a real span tag)."""
+    if _tracer is None or brand not in BRANDS:
+        return
+    root = _tracer.current_root_span()
+    if root is not None:
+        root.set_tag("brand", brand)
+
+
+@app.middleware("http")
+async def tag_brand(request: Request, call_next):
+    """Brand from the URL (/<brand>/...), the ?brand= query, or the page the
+    API call came from (Referer); handlers with a JSON body re-tag from it."""
+    _tag_brand(_brand_from_path(request.url.path) or request.query_params.get("brand")
+               or _brand_from_path(urlparse(request.headers.get("referer", "")).path))
+    return await call_next(request)
 
 
 def _state(name: str) -> dict:
@@ -244,6 +301,7 @@ def recs(brand: str, sku: str) -> dict:
 async def checkout(request: Request) -> JSONResponse:
     body = await request.json()
     brand, method = body.get("brand", ""), body.get("method", "standard")
+    _tag_brand(brand)
     card = body.get("card") if isinstance(body.get("card"), dict) else None
     try:
         total = round(float(body.get("total") or 0), 2)
@@ -349,20 +407,29 @@ def _screen(system: str, message: str) -> dict:
 @app.post("/api/assistant")
 async def assistant_chat(request: Request) -> JSONResponse:
     body = await request.json()
-    brand = str(body.get("brand", "loft"))
+    brand = str(body.get("brand", ""))
     message = str(body.get("message", "")).strip()[:2000]
     product, page = str(body.get("product", "")), str(body.get("page", "home"))
-    session_id = str(body.get("session_id", "")) or None
+    if brand not in BRANDS:
+        return JSONResponse({"ok": False, "error": f"unknown brand {brand!r}"}, status_code=400)
     if not message:
         return JSONResponse({"ok": False, "error": "empty message"}, status_code=400)
+    _tag_brand(brand)
+    # Sessions and users are per brand: a shopper's LOFT chat and Soma chat are
+    # separate conversations, like separate brand loyalty accounts.
+    shopper = str(body.get("session_id", "") or "anonymous")[:64]
+    session_id = f"{brand}:{shopper}"
     turn = assistant.answer(brand, message, product)
-    tags = {"brand": brand, "page": page}
+    brand_tag = {"brand": brand}
+    # Tag values are normalized (lowercase, no spaces), so keep them slugs.
+    tags = {**brand_tag, "page": page, "user_id": session_id,
+            "user_name": f"{brand}-shopper-{shopper.rsplit('-', 1)[-1][:8]}"}
     with _llm_span("workflow", name="shopping-assistant", session_id=session_id, ml_app=assistant.ML_APP) as wf:
         with _llm_span("task", name="prompt-policy-check", ml_app=assistant.ML_APP) as policy:
             verdict = _screen(turn["system"], message)
             _annotate(policy, input_data=message, output_data=verdict["action"],
                       metadata={"engine": verdict["engine"], "reasons": verdict["reasons"]},
-                      tags={"policy.action": verdict["action"].lower()})
+                      tags={**brand_tag, "policy.action": verdict["action"].lower()})
         if not verdict["allowed"]:
             refusal = assistant.REFUSAL.format(brand=assistant.BRAND_NAMES.get(brand, "KnitWell"))
             _annotate(wf, input_data=message, output_data=refusal,
@@ -372,7 +439,7 @@ async def assistant_chat(request: Request) -> JSONResponse:
                                  "reasons": verdict["reasons"], "policy": verdict["engine"]})
         with _llm_span("retrieval", name="catalog-search", ml_app=assistant.ML_APP) as ret:
             await asyncio.sleep(random.uniform(0.05, 0.15))
-            _annotate(ret, input_data=message, output_data=turn["documents"])
+            _annotate(ret, input_data=message, output_data=turn["documents"], tags=brand_tag)
         with _llm_span("llm", name="generate-answer", model_name=turn["model"],
                        model_provider=turn["provider"], ml_app=assistant.ML_APP) as llm:
             await asyncio.sleep(random.uniform(0.6, 1.4))
@@ -382,8 +449,11 @@ async def assistant_chat(request: Request) -> JSONResponse:
                       metadata={"temperature": 0.4, "max_tokens": 600},
                       metrics={"input_tokens": turn["input_tokens"], "output_tokens": turn["output_tokens"],
                                "total_tokens": turn["input_tokens"] + turn["output_tokens"]},
+                      tags=brand_tag,
                       prompt={"id": assistant.PROMPT_ID, "version": assistant.PROMPT_VERSION,
-                              "template": assistant.SYSTEM_PROMPT, "variables": {"brand": brand}})
+                              "template": assistant.SYSTEM_PROMPT,
+                              "variables": {"brand": assistant.BRAND_NAMES[brand],
+                                            "voice": assistant.BRANDS[brand]["voice"]}})
         _annotate(wf, input_data=message, output_data=turn["answer"],
                   metadata={"blocked": False, "policy_engine": verdict["engine"]},
                   tags={**tags, "intent": turn["intent"], "blocked": "false"})

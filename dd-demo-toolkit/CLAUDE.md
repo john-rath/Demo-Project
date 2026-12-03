@@ -649,3 +649,11 @@ Agent (`DD_AGENT_HOST=datadog-agent-retail`). Lessons from verifying it live:
   SDK; without keys it falls back to a local rule set and says so on the span.
 - Tests capture ddtrace spans with a `TraceFilter` that drops every trace and
   patch FastAPI only for the test (`tests/test_storefront_tracing.py`).
+- ddtrace sets `_dd.hostname` (DD_TRACE_REPORT_HOSTNAME) only on brand-new root
+  spans, so traces continuing a RUM `traceparent` land on the Agent's host; the
+  storefront's trace processor stamps their entry span too.
+- Brand separation: every span carries the `brand` span tag (slug values).
+  Query it as `@brand:<slug>` in APM, AAP traces and Error Tracking; the bare
+  `brand:` form matches nothing on spans. LLM Observability uses the `brand:`
+  tag. Trace metrics can't split by it (span tags can't be primary tags), and
+  AAP signals from OOTB rules don't carry it.

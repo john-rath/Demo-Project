@@ -147,3 +147,8 @@ def test_attack_payloads_are_sent_url_encoded(shopper, monkeypatch):
         http.client.HTTPConnection("x")._validate_path(urllib.parse.urlsplit(url).path + "?" + urllib.parse.urlsplit(url).query)
         key, _, value = query.partition("=")
         assert urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)[key] == [value]
+
+
+def test_card_test_requests_come_from_the_chicos_checkout_page(shopper):
+    for headers, _q, _b in shopper._card_test_burst("attack"):
+        assert headers["Referer"].endswith("/chicos/checkout")

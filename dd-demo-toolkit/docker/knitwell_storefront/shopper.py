@@ -301,7 +301,11 @@ def _card_test_burst(phase: str) -> list:
             "card": {"bin": random.choice(TESTED_BINS), "last4": f"{random.randint(0, 9999):04d}",
                      "exp": f"{random.randint(1, 12):02d}/{random.randint(26, 30)}"},
         }
-        burst.append(({"User-Agent": ua, "X-Forwarded-For": ip, "Content-Type": "application/json"}, query, body))
+        # Bots replay the Chico's checkout page's own request, Referer and all,
+        # which also keeps AAP-blocked requests attributable to brand:chicos.
+        burst.append(({"User-Agent": ua, "X-Forwarded-For": ip, "Content-Type": "application/json",
+                       "Referer": f"{STOREFRONT_URL}/{CARD_TEST_BRAND}/checkout", "Origin": STOREFRONT_URL},
+                      query, body))
     return burst
 
 

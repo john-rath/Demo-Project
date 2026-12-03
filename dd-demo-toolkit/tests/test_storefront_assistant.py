@@ -88,7 +88,7 @@ def test_answer_is_a_workflow_with_policy_retrieval_and_llm_spans(storefront, cl
     assert [s["kind"] for s in storefront.fake.spans] == ["workflow", "task", "retrieval", "llm"]
     assert all(s["ml_app"] == "knitwell-shopping-assistant" for s in storefront.fake.spans)
     wf, policy, llm = spans["workflow"], spans["task"], spans["llm"]
-    assert wf["session_id"] == "shopper-ab12"
+    assert wf["session_id"] == "talbots:shopper-ab12"
     assert wf["annotations"]["tags"]["blocked"] == "false"
     assert wf["annotations"]["tags"]["brand"] == "talbots"
     assert policy["name"] == "prompt-policy-check"
@@ -175,3 +175,42 @@ def test_scripted_answers_follow_demo_asset_style():
         texts.append(assistant.answer("chicos", q, "Wrap Dress")["answer"])
     for text in texts:
         assert "—" not in text  # no em dashes in demo assets
+
+
+# --- brand separation ----------------------------------------------------------
+
+
+def test_every_assistant_span_is_tagged_with_its_brand_and_a_per_brand_session(storefront, client):
+    _ask(client, "What else goes with this?", brand="soma")
+    assert {s["annotations"]["tags"]["brand"] for s in storefront.fake.spans} == {"soma"}
+    wf = storefront.fake.by_kind()["workflow"]
+    assert wf["session_id"] == "soma:shopper-ab12"
+    assert wf["annotations"]["tags"]["user_id"] == "soma:shopper-ab12"
+    assert wf["annotations"]["tags"]["user_name"] == "soma-shopper-ab12"
+    storefront.fake.spans.clear()
+    _ask(client, "What else goes with this?", brand="ann-taylor")
+    assert storefront.fake.by_kind()["workflow"]["session_id"] == "ann-taylor:shopper-ab12"
+
+
+def test_unknown_brand_is_rejected_not_pooled(client):
+    r = client.post("/api/assistant", json={"brand": "knitwell", "message": "hi"})
+    assert r.status_code == 400
+
+
+def test_each_brand_answers_in_its_own_voice_and_catalog():
+    assistant = _load("knitwell_assistant_brands_under_test", "assistant.py")
+    questions = ("What goes with this?", "Should I size up?", "Gift ideas under $75", "What's popular?")
+    answers = {b: [assistant.answer(b, q)["answer"] for q in questions] for b in assistant.BRANDS}
+    assert set(assistant.BRANDS) == {"ann-taylor", "loft", "talbots", "chicos", "whbm", "soma",
+                                     "lane-bryant", "haven-well-within"}
+    assert answers["ann-taylor"] != answers["soma"]
+    for brand, texts in answers.items():
+        profile = assistant.BRANDS[brand]
+        assert all(profile["name"] in t or profile["fit"] in t for t in texts)
+        own = {*profile["pair"], *profile["popular"], *(g for g, _ in profile["gifts"])}
+        others = {item for b, p in assistant.BRANDS.items() if b != brand
+                  for item in (*p["pair"], *p["popular"], *(g for g, _ in p["gifts"]))} - own
+        joined = " ".join(texts)
+        assert not [item for item in others if item in joined], brand  # no other brand's SKUs
+        system = assistant.answer(brand, "hi")["system"]
+        assert profile["name"] in system and profile["voice"] in system

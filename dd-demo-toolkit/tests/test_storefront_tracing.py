@@ -174,3 +174,68 @@ def test_rum_service_stays_separate_from_the_api_service(storefront, monkeypatch
     monkeypatch.setenv("DD_SERVICE", "knitwell-storefront-api")
     js = TestClient(storefront.app).get("/config.js").text
     assert '"service": "knitwell-storefront"' in js
+
+
+# --- brand separation: every span carries the `brand` span tag --------------
+
+
+def test_every_span_of_a_request_carries_its_brand(traced):
+    _module, client, capture = traced
+    client.post("/api/checkout", json={"brand": "loft", "method": "express"}, headers={"traceparent": TRACEPARENT})
+    client.get("/api/recs?brand=talbots&sku=TB-1", headers={"traceparent": TRACEPARENT})
+    brands = {(s.name, s.resource): s.get_tag("brand") for s in capture.spans}
+    assert capture.spans and all(s.get_tag("brand") for s in capture.spans), brands
+    checkout = [s for s in capture.spans if s.resource in ("POST /api/checkout", "payment-orchestrator.authorize")]
+    recs = [s for s in capture.spans if s.resource in ("GET /api/recs", "product-recommender.generate")]
+    assert {s.get_tag("brand") for s in checkout} == {"loft"}, brands
+    assert {s.get_tag("brand") for s in recs} == {"talbots"}, brands
+
+
+def test_brand_comes_from_the_storefront_page_when_the_body_has_none(traced):
+    _module, client, capture = traced
+    client.get("/chicos/p/chicos-tops-1")  # page load: brand from the path
+    client.post("/api/checkout", json={"method": "standard"},
+                headers={"referer": "http://storefront:8080/whbm/checkout"})
+    roots = {s.resource: s.get_tag("brand") for s in capture.spans if s.name == "fastapi.request"}
+    assert roots == {"GET /{path:path}": "chicos", "POST /api/checkout": "whbm"}
+
+
+def test_junk_brand_values_are_never_tagged(traced):
+    _module, client, capture = traced
+    client.post("/api/checkout", json={"brand": "' OR '1'='1", "method": "standard"})
+    assert {s.get_tag("brand") for s in capture.spans} == {None}
+
+
+def test_health_checks_are_dropped_even_inside_a_rum_trace(traced):
+    _module, client, capture = traced
+    client.get("/healthz", headers={"traceparent": TRACEPARENT})
+    assert capture.spans == []
+
+
+def test_aap_blocked_request_keeps_its_brand_from_the_referer(storefront):
+    """A request AAP blocks never reaches the handler; AAP records its Referer."""
+    from ddtrace.trace import Span
+
+    root = Span("fastapi.request", service="knitwell-storefront-api", resource="POST /api/checkout")
+    root.set_tag("http.route", "/api/checkout")
+    root.set_tag("appsec.event", "true")
+    root.set_tag("http.request.headers.referer", "http://storefront:8080/chicos/checkout")
+    child = Span("fastapi.serialize_response", parent_id=root.span_id, trace_id=root.trace_id)
+    kept = storefront._drop_noise_filter().process_trace([root, child])
+    assert [s.get_tag("brand") for s in kept] == ["chicos", "chicos"]
+
+
+def test_rum_continued_traces_still_report_the_storefront_host(storefront, monkeypatch):
+    """ddtrace only sets _dd.hostname on brand-new roots; a traceparent-continued
+    entry span would otherwise show the Agent's host instead of storefront-web-01."""
+    from ddtrace.trace import Span
+
+    monkeypatch.setattr(storefront, "REPORT_HOST", "storefront-web-01")
+    root = Span("fastapi.request", parent_id=int(PARENT_SPAN_ID, 16), trace_id=int(TRACE_ID, 16))
+    root.set_tag("http.route", "/api/assistant")
+    root.set_tag("brand", "soma")
+    child = Span("shopping-assistant", parent_id=root.span_id, trace_id=root.trace_id)
+    kept = storefront._drop_noise_filter().process_trace([child, root])
+    assert root.get_tag("_dd.hostname") == "storefront-web-01"
+    assert child.get_tag("_dd.hostname") is None and child.get_tag("brand") == "soma"
+    assert kept == [child, root]
