@@ -13,8 +13,8 @@ waste-management backend servers):
   * ``PUT /api/v1/tags/hosts/{host}`` once per host: ``team``, ``vertical``,
     ``env``, ``service`` and ``dd-demo-toolkit`` host tags.
   * ``POST /api/v2/series`` each emit: the Agent's core ``system.*`` set
-    (cpu user/system/iowait/idle, load 1/5/15 and normalized, mem, disk, net,
-    io), attached to the host via ``resources``. The Infrastructure List's
+    (cpu user/system/iowait/idle, load 1/5/15 and normalized, mem in MiB like
+    the Agent, disk, net, io), attached to the host via ``resources``. The Infrastructure List's
     CPU, IOWait and Load columns read ``system.cpu.idle``,
     ``system.cpu.iowait`` and ``system.load.norm.15``. CPU and load follow the
     service's active-incident latency multiplier, so a degraded service's host
@@ -44,6 +44,7 @@ _GAUGE = 3  # /api/v2/series MetricIntakeType.GAUGE
 # Host-tag PUTs per emit; hosts not yet tagged retry on the next cycle.
 _HOST_TAGS_PER_CYCLE = 5
 
+_MIB = 1024 ** 2
 _GIB = 1024 ** 3
 
 # Cloud-VM CPUs a retail service fleet plausibly runs on. Keys are the OTel
@@ -212,7 +213,10 @@ class ServiceHostEmitter:
 
         mem_used = min(95.0, h["mem_used"] + random.uniform(-2, 2) + 4 * (mult - 1))
         pct_usable = round((100 - mem_used) / 100.0, 2)
-        usable = int(h["mem_total"] * pct_usable)
+        # The Agent sends system.mem.* in MiB and Datadog scales them x1024^2
+        # for display, so bytes here would read as 16 PiB.
+        total_mib = h["mem_total"] // _MIB
+        usable = int(total_mib * pct_usable)
         net = h["net_base"] * (1 + 0.3 * (mult - 1))
         return {
             "system.cpu.user": user,
@@ -226,9 +230,9 @@ class ServiceHostEmitter:
             "system.load.norm.1": round(norm1, 2),
             "system.load.norm.5": round(h["load5"], 2),
             "system.load.norm.15": round(h["load15"], 2),
-            "system.mem.total": h["mem_total"],
+            "system.mem.total": total_mib,
             "system.mem.usable": usable,
-            "system.mem.used": h["mem_total"] - usable,
+            "system.mem.used": total_mib - usable,
             "system.mem.pct_usable": pct_usable,
             "system.disk.in_use": round(h["disk_in_use"] + random.uniform(-0.01, 0.01), 2),
             "system.net.bytes_rcvd": int(net * random.uniform(0.9, 1.1)),

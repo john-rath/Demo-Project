@@ -350,6 +350,9 @@ tags and no `system.*` metrics. Symptom (retail, 2026-12-03): the Teams filter
    List's CPU / IOWait / Load columns read `system.cpu.idle`,
    `system.cpu.iowait` and `system.load.norm.15`: with only `cpu.user` and
    `load.1` the hosts API returns `cpu: null` (retail, 2026-12-03).
+❌ Sending `system.mem.total/used/usable` in bytes. The Agent sends them in
+   **MiB** and Datadog scales them x1024² for display (the metadata unit says
+   "byte"), so a 16 GiB host read as 16 PiB. Send MiB.
 ✅ The host-info panel (OS, CPU model, cores, IP) is host **metadata**, not
    metrics. host_infra verticals stamp `datadog.host.use_as_metadata: true`,
    `os.description`, `host.cpu.*` and `host.ip` on their service resources and
