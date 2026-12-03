@@ -190,6 +190,8 @@ make teardown              # tears them down
 make ui                    # runs the local web UI
 ```
 
+**One fingerprint per session, not per command.** Each `op run` is its own 1Password prompt. Run `make shell` (from `dd-demo-toolkit/`) once: it resolves the secrets with a single `op run`, then opens a shell with them exported and `DD_SECRETS_SESSION=1`. Inside it every make target skips `op` entirely (the `check-op` probe too), while non-secret `.env` values (vertical, flags) are still re-read on each command. Secrets live only in that shell's environment, never on disk. `exit` ends the session; start a new one after rotating keys. Keep that terminal open all day and run `make setup`, `make ui`, `make wm-fleet-demo`, etc. from it.
+
 If you bypass the Makefile and invoke `docker compose` or `dd-demo` directly, the compose files will fail-fast with a clear "DD_API_KEY not set — run via `make ...`" message rather than silently misbehaving.
 
 ### Adding a new secret to the toolkit
