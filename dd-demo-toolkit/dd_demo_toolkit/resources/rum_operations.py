@@ -123,7 +123,7 @@ class RUMOperationManager:
             "abandonment": bool(config.get("abandonment", False)),
             "tags": list(dict.fromkeys(tags)),
         }
-        return {"data": {"type": "rum_operation", "attributes": attrs}}
+        return {"data": {"type": "operations", "attributes": attrs}}
 
     def _resolve_app_id(self, vertical_path: Path, api_client: DatadogAPIClient) -> str:
         env_id = os.getenv("DD_RUM_APPLICATION_ID")
