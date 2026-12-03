@@ -926,7 +926,7 @@
     {
       "definition": {
         "type": "note",
-        "content": "### 🤖 Synthetic checkout journeys (KnitWell Stores Lab private location)",
+        "content": "### 🤖 Synthetic checkout journeys by brand (KnitWell Stores Lab private location)",
         "background_color": "blue",
         "font_size": "14",
         "text_align": "left",
@@ -944,40 +944,154 @@
     },
     {
       "definition": {
+        "type": "manage_status",
+        "title": "Ann Taylor: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:ann-taylor",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
         "hide_zero_counts": true,
         "show_last_triggered": true,
-        "sort": "name,asc",
-        "type": "manage_status",
-        "title": "Web checkout journey by brand (browser test, every 5 min)",
-        "query": "type:synthetics service:knitwell-storefront \"checkout journey\""
+        "sort": "name,asc"
       },
       "layout": {
         "x": 0,
         "y": 26,
-        "width": 8,
-        "height": 4
+        "width": 3,
+        "height": 3
       }
     },
     {
       "definition": {
+        "type": "manage_status",
+        "title": "LOFT: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:loft",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
         "hide_zero_counts": true,
         "show_last_triggered": true,
-        "sort": "name,asc",
-        "type": "manage_status",
-        "title": "LOFT checkout: standard vs express pay vs API",
-        "query": "type:synthetics service:knitwell-storefront brand:loft"
+        "sort": "name,asc"
       },
       "layout": {
-        "x": 8,
+        "x": 3,
         "y": 26,
-        "width": 4,
-        "height": 4
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Talbots: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:talbots",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc"
+      },
+      "layout": {
+        "x": 6,
+        "y": 26,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Chico's: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:chicos",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc"
+      },
+      "layout": {
+        "x": 9,
+        "y": 26,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "White House Black Market: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:whbm",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc"
+      },
+      "layout": {
+        "x": 0,
+        "y": 29,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Soma: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:soma",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc"
+      },
+      "layout": {
+        "x": 3,
+        "y": 29,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Lane Bryant: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:lane-bryant",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc"
+      },
+      "layout": {
+        "x": 6,
+        "y": 29,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Haven Well Within: checkout synthetics",
+        "query": "type:synthetics service:knitwell-storefront brand:haven-well-within",
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc"
+      },
+      "layout": {
+        "x": 9,
+        "y": 29,
+        "width": 3,
+        "height": 3
       }
     }
   ]

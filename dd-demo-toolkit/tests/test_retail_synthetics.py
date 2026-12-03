@@ -62,16 +62,52 @@ def _selectors(test):
             for v in s["params"]["element"]["userLocator"]["values"]]
 
 
-def test_one_browser_journey_per_brand_plus_express_and_api(ms):
+def _brand(t):
+    brands = [tag.split(":", 1)[1] for tag in t["tags"] if tag.startswith("brand:")]
+    assert len(brands) == 1, t["name"]  # exactly one brand per test, never a blended pool
+    return brands[0]
+
+
+def test_default_plan_fits_the_aop_browser_quota_and_covers_every_brand(ms):
     tests = ms.all_test_payloads(PL, rum_app_id="rum-app")
     browser = [t for t in tests if t["type"] == "browser"]
-    api = [t for t in tests if t["type"] == "api"]
-    assert len(browser) == 9 and len(api) == 1
-    names = {t["name"] for t in browser}
+    assert len(browser) == 5  # 4 brand journeys + LOFT express = the AOP org quota
+    assert {_brand(t) for t in browser} == set(ms.DEFAULT_BROWSER_BRANDS)
+    names = {t["name"] for t in tests}
     for slug, name in ms.BRANDS.items():
-        assert f"[Retail] {name} checkout journey" in names
+        journey = f"[Retail] {name} checkout journey"
+        assert (journey in names) != (journey + " (API)" in names)  # exactly one journey kind
+        assert f"[Retail] {name} checkout API (standard pay)" in names
     assert ms.EXPRESS_TEST_NAME in names
-    assert len(ms.BRANDS) == 8
+    assert len(ms.BRANDS) == 8 and len(tests) == 17
+
+
+def test_all_browser_mode_once_the_quota_is_raised(ms):
+    tests = ms.all_test_payloads(PL, browser=ms.browser_brands("all"))
+    browser = [t for t in tests if t["type"] == "browser"]
+    assert len(browser) == 9
+    assert not [t for t in tests if t.get("subtype") == "multi"]
+    for slug, name in ms.BRANDS.items():
+        assert any(t["name"] == f"[Retail] {name} checkout journey" for t in browser)
+
+
+def test_browser_brands_parsing(ms):
+    assert ms.browser_brands(None) == list(ms.DEFAULT_BROWSER_BRANDS)
+    assert ms.browser_brands("") == list(ms.DEFAULT_BROWSER_BRANDS)
+    assert ms.browser_brands("ALL") == list(ms.BRANDS)
+    assert ms.browser_brands("soma, loft") == ["loft", "soma"]
+    with pytest.raises(ValueError):
+        ms.browser_brands("loft,old-navy")
+
+
+def test_every_test_is_one_brand_named_by_its_display_name(ms):
+    for t in ms.all_test_payloads(PL):
+        brand = _brand(t)
+        assert t["name"].startswith(f"[Retail] {ms.BRANDS[brand]} ")
+        blob = json.dumps(t)
+        for other in ms.BRANDS:
+            if other != brand:
+                assert f"/{other}" not in blob and f'\\"brand\\": \\"{other}\\"' not in blob, (t["name"], other)
 
 
 def test_every_test_runs_from_the_private_location_with_the_managed_tags(ms):
@@ -129,23 +165,61 @@ def test_rum_settings(ms):
     assert t["options"]["rumSettings"]["applicationId"] == "app-1"
 
 
-def test_api_checkout_test(ms):
-    t = ms.api_test_payload(PL)
-    req = t["config"]["request"]
-    assert (req["method"], req["url"]) == ("POST", "http://retail-storefront:8080/api/checkout")
-    assert json.loads(req["body"])["method"] == "standard"
-    kinds = {a["type"] for a in t["config"]["assertions"]}
-    assert kinds == {"statusCode", "responseTime", "body"}
+def test_api_checkout_test_per_brand(ms):
+    for slug in ms.BRANDS:
+        t = ms.api_test_payload(slug, PL)
+        req = t["config"]["request"]
+        assert (req["method"], req["url"]) == ("POST", "http://retail-storefront:8080/api/checkout")
+        assert json.loads(req["body"]) == {"brand": slug, "method": "standard", "total": 98}
+        assert _brand(t) == slug
+        kinds = {a["type"] for a in t["config"]["assertions"]}
+        assert kinds == {"statusCode", "responseTime", "body"}
+
+
+def test_api_journey_walks_the_brand_pages_then_orders(ms):
+    t = ms.api_journey_payload("soma", PL)
+    assert (t["type"], t["subtype"], t["name"]) == ("api", "multi", "[Retail] Soma checkout journey (API)")
+    urls = [s["request"]["url"] for s in t["config"]["steps"]]
+    base = "http://retail-storefront:8080"
+    assert urls == [f"{base}/soma", f"{base}/soma/p/soma-bras-0", f"{base}/api/recs?brand=soma&sku=soma-bras-0",
+                    f"{base}/soma/checkout", f"{base}/api/checkout"]
+    order = t["config"]["steps"][-1]
+    assert order["request"]["method"] == "POST" and json.loads(order["request"]["body"])["brand"] == "soma"
+    assert all(s["isCritical"] and s["subtype"] == "http" for s in t["config"]["steps"])
+
+
+def test_first_sku_matches_the_storefront_catalog(ms):
+    html = INDEX_HTML.read_text()
+    cats = dict(re.findall(r"'([\w-]+)': \['(\w+)'", html))  # CATS overrides: brand -> first category
+    default = re.search(r"DEFAULT_CATS = \['(\w+)'", html).group(1)
+    for slug in ms.BRANDS:
+        assert ms._first_sku(slug) == f"{slug}-{cats.get(slug, default).lower()}-0"
 
 
 def test_upsert_creates_then_updates_in_place(ms, capsys):
     dd = FakeDatadog()
     first = ms.upsert_tests(dd, ms.all_test_payloads(PL))
-    assert len(first) == 10 and len(dd.tests) == 10
+    assert len(first) == 17 and len(dd.tests) == 17
     second = ms.upsert_tests(dd, ms.all_test_payloads(PL))
     assert second == first  # same public IDs: updated, not duplicated
-    assert len(dd.tests) == 10
-    assert sum(1 for m, _ in dd.calls if m == "PUT") == 10
+    assert len(dd.tests) == 17
+    assert sum(1 for m, _ in dd.calls if m == "PUT") == 17
+
+
+def test_switching_to_all_browser_prunes_the_api_journeys_first(ms):
+    dd = FakeDatadog()
+    ms.upsert_tests(dd, ms.all_test_payloads(PL))
+    legacy = {"public_id": "t8g-se5-rvk", "name": "[Retail] Checkout API (standard pay)", "type": "api",
+              "tags": ms.TAGS + ["brand:loft"]}
+    dd.tests[legacy["public_id"]] = legacy
+    ms.upsert_tests(dd, ms.all_test_payloads(PL, browser=ms.browser_brands("all")))
+    names = {t["name"] for t in dd.tests.values()}
+    assert not any(n.endswith("(API)") for n in names)
+    assert "[Retail] Checkout API (standard pay)" not in names
+    assert sum(1 for t in dd.tests.values() if t["type"] == "browser") == 9
+    delete_at = dd.calls.index(("POST", "/api/v1/synthetics/tests/delete"))
+    first_create = next(i for i, c in enumerate(dd.calls) if i > delete_at and c[0] == "POST")
+    assert delete_at < first_create
 
 
 def test_upsert_ignores_same_name_tests_it_does_not_manage(ms):
@@ -162,9 +236,12 @@ def test_delete_only_removes_managed_tests(ms):
                 "tags": ["dd-demo-toolkit:true", "vertical:healthcare"]}
     dd = FakeDatadog(tests=[hospital])
     ms.upsert_tests(dd, ms.all_test_payloads(PL))
+    other_session = {"public_id": "zzz-zzz-zzz", "name": "[Retail] AAP probe", "type": "api",
+                     "tags": ms.TAGS}
+    dd.tests[other_session["public_id"]] = other_session
     deleted = ms.delete_tests(dd)
-    assert len(deleted) == 10
-    assert list(dd.tests) == ["62e-mdm-v4h"]
+    assert len(deleted) == 17
+    assert sorted(dd.tests) == ["62e-mdm-v4h", "zzz-zzz-zzz"]  # same tags, not our name: kept
 
 
 def test_private_location_created_once_and_config_written_privately(ms, tmp_path, capsys):
@@ -202,11 +279,32 @@ def test_upsert_keeps_going_past_a_rejected_test_then_fails(ms):
     class QuotaDatadog(FakeDatadog):
         def request(self, method, path, body=None):
             if method == "POST" and path.endswith("/tests/browser") and \
-                    sum(1 for t in self.tests.values() if t["type"] == "browser") >= 5:
+                    sum(1 for t in self.tests.values() if t["type"] == "browser") >= 3:
                 raise RuntimeError("POST /api/v1/synthetics/tests/browser -> 402: Quota reached")
             return super().request(method, path, body)
 
     dd = QuotaDatadog()
-    with pytest.raises(SystemExit, match="4 test"):
+    with pytest.raises(SystemExit, match="2 test"):
         ms.upsert_tests(dd, ms.all_test_payloads(PL))
-    assert sum(1 for t in dd.tests.values() if t["type"] == "api") == 1  # API test still deployed
+    assert sum(1 for t in dd.tests.values() if t["type"] == "api") == 12  # API tests still deployed
+
+
+def test_pause_browser_only_touches_our_browser_tests_and_run_skips_paused(ms):
+    class StatusDatadog(FakeDatadog):
+        def request(self, method, path, body=None):
+            if method == "PUT" and path.endswith("/status"):
+                self.tests[path.split("/")[-2]]["status"] = body["new_status"]
+                self.calls.append((method, path))
+                return True
+            if method == "POST" and path == "/api/v1/synthetics/tests/trigger":
+                self.calls.append((method, path))
+                self.triggered = [t["public_id"] for t in body["tests"]]
+                return {}
+            return super().request(method, path, body)
+
+    dd = StatusDatadog()
+    ms.upsert_tests(dd, ms.all_test_payloads(PL))
+    paused = ms.set_browser_status(dd, "paused")
+    assert len(paused) == 5 and all(dd.tests[p]["type"] == "browser" for p in paused)
+    ms.trigger_tests(dd)
+    assert len(dd.triggered) == 12 and not set(dd.triggered) & set(paused)

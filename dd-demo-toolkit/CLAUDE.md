@@ -552,8 +552,15 @@ The `synthetics` profile turns on (Makefile + UI) once
   crashes on launch ("GPU process isn't usable" / `qemu: unknown option
   'type=utility'`), so browser tests fail as "Cannot start browser"; API tests
   work. Browser tests need Rosetta (`colima start --vz-rosetta`) or Docker Desktop.
-- AOP caps browser tests org-wide (402 "Quota reached for browser tests: 5");
-  `create` keeps going past a rejected test and exits non-zero at the end.
+- Every test is ONE brand (`brand:<slug>`, display name in the test name); never
+  a blended pool. Per brand: a checkout journey (browser, or a multistep API test
+  for brands without a browser slot) + a checkout API test; LOFT adds express pay.
+- AOP caps browser tests org-wide (402 "Quota reached for browser tests: 5"), so 4
+  brands get browser journeys by default; `make retail-synthetics-create
+  SYNTH_BROWSER_BRANDS=all` switches every brand once the quota is raised (it prunes
+  the API journeys first). `create` keeps going past a rejected test, exits non-zero.
+- Prune/delete only touch tests whose name this script generates, so other
+  sessions' `service:knitwell-storefront` tests are safe.
 - API JSONPath assertions want `targetValue` as a string (`"true"`, not `true`).
 - Unhealthy browser runs are re-queued (up to 5x) and starve a low-concurrency
   worker; pause browser tests while the worker can't start Chrome.

@@ -7,25 +7,36 @@ compose network and reaches `http://retail-storefront:8080` by service DNS.
 What it manages (all tagged vertical:retail, dd-demo-toolkit:true,
 team:dd-demo-retail, service:knitwell-storefront):
 
-  * 8 browser tests "[Retail] <Brand> checkout journey": home, category, PDP,
-    add to bag, checkout with standard pay, then `#order-id` must be visible.
+Every brand stays separate: each test exercises ONE brand, carries
+`brand:<slug>` and is named with the brand's display name.
+
+  * One checkout journey per brand, "[Retail] <Brand> checkout journey": home,
+    category, PDP, add to bag, checkout with standard pay, `#order-id` visible.
+    It is a browser test for the brands in RETAIL_SYNTHETICS_BROWSER_BRANDS and a
+    multistep API test, "[Retail] <Brand> checkout journey (API)", for the rest
+    (the AOP org caps browser tests at 5). `all` makes all 8 browser tests.
   * 1 browser test "[Retail] LOFT express pay checkout": the same journey, but it
     pays with Express Pay whenever the `express-pay-v2` flag offers it, plus a
     few fresh-shopper express probes. Green normally (the flag is at 0%, so it
     pays standard); red during the LOFT express-pay incident while the standard
     pay tests stay green.
-  * 1 API test on POST /api/checkout (standard pay).
+  * One API test per brand, "[Retail] <Brand> checkout API (standard pay)", on
+    POST /api/checkout for that brand.
 
 Idempotent: tests are matched by name and updated in place (PUT), created when
-missing; `delete` removes every test carrying the managed tags. The private
-location is found by name, so its ID never has to live in `.env`.
+missing; tests this script names but the current plan doesn't (e.g. a brand's
+API journey after it moves to a browser test) are deleted first, which frees
+quota. `delete` removes only tests this script names. The private location is
+found by name, so its ID never has to live in `.env`.
 
 Usage (wrapped by `make retail-synthetics-create` / `-delete`, run under
 `op run` so the keys resolve; stdlib only, so the host python3 is enough):
 
     python manage_synthetics.py private-location   # create PL + write worker config
     python manage_synthetics.py create             # create or update every test
-    python manage_synthetics.py run                # trigger every test now
+    python manage_synthetics.py run                # trigger every live test now
+    python manage_synthetics.py pause-browser      # pause / resume the browser tests
+    python manage_synthetics.py resume-browser
     python manage_synthetics.py delete             # delete the tests (PL is kept)
     python manage_synthetics.py delete-private-location
 
@@ -36,6 +47,9 @@ Env:
                                             "KnitWell Storefront" RUM app
     RETAIL_STOREFRONT_URL                   default http://retail-storefront:8080
     RETAIL_SYNTHETICS_PL_CONFIG             default <toolkit>/.secrets/synthetics-pl-config.json
+    RETAIL_SYNTHETICS_BROWSER_BRANDS        brands with a browser journey: comma-separated
+                                            slugs or `all` (default: the 4 biggest brands,
+                                            ann-taylor,loft,talbots,chicos)
 """
 
 from __future__ import annotations
@@ -71,6 +85,8 @@ BRANDS = {
     "lane-bryant": "Lane Bryant",
     "haven-well-within": "Haven Well Within",
 }
+# 4 browser journeys + the LOFT express test = the AOP org's 5 browser tests.
+DEFAULT_BROWSER_BRANDS = ("ann-taylor", "loft", "talbots", "chicos")
 EXPRESS_BRAND = "loft"
 EXPRESS_PROBES = 3  # fresh-shopper express attempts after the main journey
 
@@ -96,8 +112,38 @@ def browser_test_name(brand: str) -> str:
     return f"[Retail] {BRANDS[brand]} checkout journey"
 
 
+def api_journey_name(brand: str) -> str:
+    return f"[Retail] {BRANDS[brand]} checkout journey (API)"
+
+
+def api_test_name(brand: str) -> str:
+    return f"[Retail] {BRANDS[brand]} checkout API (standard pay)"
+
+
 EXPRESS_TEST_NAME = f"[Retail] {BRANDS[EXPRESS_BRAND]} express pay checkout"
-API_TEST_NAME = "[Retail] Checkout API (standard pay)"
+# Names earlier versions created; pruned on create, removed on delete.
+LEGACY_NAMES = {"[Retail] Checkout API (standard pay)"}
+
+
+def known_names() -> set:
+    """Every test name this script can create, in any mode."""
+    names = {EXPRESS_TEST_NAME} | LEGACY_NAMES
+    for b in BRANDS:
+        names |= {browser_test_name(b), api_journey_name(b), api_test_name(b)}
+    return names
+
+
+def browser_brands(value: Optional[str]) -> List[str]:
+    """Parse RETAIL_SYNTHETICS_BROWSER_BRANDS ("all", "", or comma-separated slugs)."""
+    if value is None or not value.strip():
+        return list(DEFAULT_BROWSER_BRANDS)
+    if value.strip().lower() == "all":
+        return list(BRANDS)
+    picked = [v.strip() for v in value.split(",") if v.strip()]
+    unknown = [v for v in picked if v not in BRANDS]
+    if unknown:
+        raise ValueError(f"unknown brand slug(s) {unknown}; use {', '.join(BRANDS)} or all")
+    return [b for b in BRANDS if b in picked]
 
 
 def _css(selector: str) -> Dict[str, Any]:
@@ -203,29 +249,45 @@ def browser_test_payload(brand: str, pl_id: str, base_url: str = DEFAULT_URL,
     }
 
 
-def api_test_payload(pl_id: str, base_url: str = DEFAULT_URL) -> Dict[str, Any]:
+def _checkout_request(brand: str, base_url: str) -> Dict[str, Any]:
     return {
-        "name": API_TEST_NAME,
+        "method": "POST",
+        "url": f"{base_url}/api/checkout",
+        "headers": {"Content-Type": "application/json"},
+        "body": json.dumps({"brand": brand, "method": "standard", "total": 98}),
+        "timeout": 15,
+    }
+
+
+def _checkout_assertions() -> List[Dict[str, Any]]:
+    return [
+        {"type": "statusCode", "operator": "is", "target": 200},
+        {"type": "responseTime", "operator": "lessThan", "target": 3000},
+        {"type": "body", "operator": "validatesJSONPath",
+         "target": {"jsonPath": "$.ok", "operator": "is", "targetValue": "true"}},
+        {"type": "body", "operator": "validatesJSONPath",
+         "target": {"jsonPath": "$.order_id", "operator": "contains", "targetValue": "KW-"}},
+    ]
+
+
+def _first_sku(brand: str) -> str:
+    """The storefront's first product SKU (index.html products(): slug(brand)-slug(cat)-0)."""
+    first_cat = {"soma": "bras", "haven-well-within": "leggings"}.get(brand, "dresses")
+    return f"{brand}-{first_cat}-0"
+
+
+def api_test_payload(brand: str, pl_id: str, base_url: str = DEFAULT_URL) -> Dict[str, Any]:
+    return {
+        "name": api_test_name(brand),
         "type": "api",
         "subtype": "http",
         "status": "live",
-        "message": "KnitWell POST /api/checkout (standard pay) is failing or slow.",
-        "tags": TAGS + ["brand:loft"],
+        "message": f"{BRANDS[brand]} POST /api/checkout (standard pay) is failing or slow.",
+        "tags": TAGS + [f"brand:{brand}"],
         "locations": [pl_id],
         "config": {
-            "request": {
-                "method": "POST",
-                "url": f"{base_url}/api/checkout",
-                "headers": {"Content-Type": "application/json"},
-                "body": json.dumps({"brand": "loft", "method": "standard", "total": 98}),
-                "timeout": 15,
-            },
-            "assertions": [
-                {"type": "statusCode", "operator": "is", "target": 200},
-                {"type": "responseTime", "operator": "lessThan", "target": 3000},
-                {"type": "body", "operator": "validatesJSONPath",
-                 "target": {"jsonPath": "$.ok", "operator": "is", "targetValue": "true"}},
-            ],
+            "request": _checkout_request(brand, base_url),
+            "assertions": _checkout_assertions(),
         },
         "options": {
             "tick_every": API_TICK_SEC,
@@ -237,13 +299,69 @@ def api_test_payload(pl_id: str, base_url: str = DEFAULT_URL) -> Dict[str, Any]:
     }
 
 
+def _http_step(name: str, request: Dict[str, Any], assertions: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {"name": name, "subtype": "http", "allowFailure": False, "isCritical": True,
+            "retry": {"count": 0, "interval": 300}, "request": request, "assertions": assertions}
+
+
+def _page_ok() -> List[Dict[str, Any]]:
+    return [{"type": "statusCode", "operator": "is", "target": 200},
+            {"type": "body", "operator": "contains", "target": "KnitWell"}]
+
+
+def api_journey_payload(brand: str, pl_id: str, base_url: str = DEFAULT_URL) -> Dict[str, Any]:
+    """The checkout journey over HTTP, for brands without a browser test slot:
+    the same pages and backend calls the browser makes, for this brand only."""
+    name, sku = BRANDS[brand], _first_sku(brand)
+    steps = [
+        _http_step(f"{name} home page", {"method": "GET", "url": f"{base_url}/{brand}", "timeout": 15},
+                   _page_ok()),
+        _http_step(f"{name} product page (PDP)",
+                   {"method": "GET", "url": f"{base_url}/{brand}/p/{sku}", "timeout": 15}, _page_ok()),
+        _http_step(f"{name} AI recommendations",
+                   {"method": "GET", "url": f"{base_url}/api/recs?brand={brand}&sku={sku}", "timeout": 15},
+                   [{"type": "statusCode", "operator": "is", "target": 200},
+                    {"type": "body", "operator": "validatesJSONPath",
+                     "target": {"jsonPath": "$.brand", "operator": "is", "targetValue": brand}}]),
+        _http_step(f"{name} checkout page",
+                   {"method": "GET", "url": f"{base_url}/{brand}/checkout", "timeout": 15}, _page_ok()),
+        _http_step(f"{name} place order (standard pay)", _checkout_request(brand, base_url),
+                   _checkout_assertions()),
+    ]
+    return {
+        "name": api_journey_name(brand),
+        "type": "api",
+        "subtype": "multi",
+        "status": "live",
+        "message": f"{name} web checkout journey (home, PDP, recs, checkout, order) is failing.",
+        "tags": TAGS + [f"brand:{brand}"],
+        "locations": [pl_id],
+        "config": {"steps": steps, "assertions": []},
+        "options": {
+            "tick_every": BROWSER_TICK_SEC,
+            "min_failure_duration": 0,
+            "min_location_failed": 1,
+            "retry": {"count": 1, "interval": 1000},
+            "monitor_options": {"renotify_interval": 0},
+        },
+    }
+
+
 def all_test_payloads(pl_id: str, base_url: str = DEFAULT_URL, rum_app_id: Optional[str] = None,
-                      client_token_id: Optional[int] = None) -> List[Dict[str, Any]]:
-    tests = [browser_test_payload(b, pl_id, base_url, rum_app_id, client_token_id=client_token_id)
-             for b in BRANDS]
+                      client_token_id: Optional[int] = None,
+                      browser: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+    """The full plan: per brand, one checkout journey (browser or API) and one
+    checkout API test; plus the LOFT express-pay browser test."""
+    browser = list(DEFAULT_BROWSER_BRANDS) if browser is None else browser
+    tests = []
+    for b in BRANDS:
+        if b in browser:
+            tests.append(browser_test_payload(b, pl_id, base_url, rum_app_id, client_token_id=client_token_id))
+        else:
+            tests.append(api_journey_payload(b, pl_id, base_url))
     tests.append(browser_test_payload(EXPRESS_BRAND, pl_id, base_url, rum_app_id, express=True,
                                       client_token_id=client_token_id))
-    tests.append(api_test_payload(pl_id, base_url))
+    tests += [api_test_payload(b, pl_id, base_url) for b in BRANDS]
     return tests
 
 
@@ -258,8 +376,11 @@ def worker_config(config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def is_managed(test: Dict[str, Any]) -> bool:
+    """A test this script owns: the managed tags AND a name it creates, so other
+    sessions' knitwell-storefront tests are never updated or deleted."""
     tags = set(test.get("tags") or [])
-    return {"dd-demo-toolkit:true", "vertical:retail", "service:knitwell-storefront"} <= tags
+    return {"dd-demo-toolkit:true", "vertical:retail", "service:knitwell-storefront"} <= tags \
+        and test.get("name") in known_names()
 
 
 # ---------------------------------------------------------------------------
@@ -326,8 +447,16 @@ def ensure_private_location(client, config_path: Path) -> str:
 
 
 def upsert_tests(client, payloads: List[Dict[str, Any]]) -> Dict[str, str]:
-    """Create or update by name. Returns {name: public_id}."""
-    by_name = {t["name"]: t for t in list_tests(client) if is_managed(t)}
+    """Prune stale tests, then create or update by name. Returns {name: public_id}."""
+    existing = [t for t in list_tests(client) if is_managed(t)]
+    wanted = {p["name"] for p in payloads}
+    stale = [t for t in existing if t["name"] not in wanted]
+    if stale:
+        # First, so a brand moving API -> browser (or back) frees quota before creates.
+        client.request("POST", "/api/v1/synthetics/tests/delete", {"public_ids": [t["public_id"] for t in stale]})
+        for t in stale:
+            print(f"  - {t.get('type', ''):7} {t['public_id']}  {t['name']} (no longer in the plan)")
+    by_name = {t["name"]: t for t in existing if t["name"] in wanted}
     out, failed = {}, []
     for p in payloads:
         kind = p["type"]
@@ -359,8 +488,17 @@ def delete_tests(client) -> List[str]:
     return ids
 
 
+def set_browser_status(client, status: str) -> List[str]:
+    """Pause/resume the browser tests (e.g. while the worker host can't run Chrome)."""
+    ids = [t["public_id"] for t in list_tests(client) if is_managed(t) and t.get("type") == "browser"]
+    for pid in ids:
+        client.request("PUT", f"/api/v1/synthetics/tests/{pid}/status", {"new_status": status})
+    print(f"  {status} {len(ids)} KnitWell browser test(s)")
+    return ids
+
+
 def trigger_tests(client) -> List[str]:
-    ids = [t["public_id"] for t in list_tests(client) if is_managed(t)]
+    ids = [t["public_id"] for t in list_tests(client) if is_managed(t) and t.get("status") != "paused"]
     if ids:
         client.request("POST", "/api/v1/synthetics/tests/trigger",
                        {"tests": [{"public_id": i} for i in ids]})
@@ -403,11 +541,18 @@ def main(argv: List[str]) -> None:
     elif action == "create":
         pl_id = resolve_pl_id(client)
         rum_app_id = os.getenv("DD_RUM_APPLICATION_ID") or None
+        try:
+            browser = browser_brands(os.getenv("RETAIL_SYNTHETICS_BROWSER_BRANDS"))
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"  browser journeys: {', '.join(browser)}; API journeys for the rest")
         payloads = all_test_payloads(pl_id, os.getenv("RETAIL_STOREFRONT_URL", DEFAULT_URL),
-                                     rum_app_id, rum_client_token_id(client, rum_app_id))
+                                     rum_app_id, rum_client_token_id(client, rum_app_id), browser=browser)
         upsert_tests(client, payloads)
     elif action == "run":
         trigger_tests(client)
+    elif action in ("pause-browser", "resume-browser"):
+        set_browser_status(client, "paused" if action == "pause-browser" else "live")
     elif action == "delete":
         delete_tests(client)
     elif action == "delete-private-location":
