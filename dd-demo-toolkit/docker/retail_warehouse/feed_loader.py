@@ -1,25 +1,29 @@
 """KnitWell feed loader: keeps the retail-warehouse Postgres tables moving and
 reports every run to Datadog Data Observability as OpenLineage job runs.
 
-Each cycle (FEED_INTERVAL_SEC, ~1 minute) runs five jobs:
+The warehouse has one schema per brand (ann_taylor, loft, talbots, ...), so each
+brand is its own branch in the Data Observability catalog and its own lineage
+path. Each cycle (FEED_INTERVAL_SEC, ~1 minute) runs five jobs PER BRAND, named
+<job>.<brand> (e.g. inventory_feed.talbots):
 
-  catalog_feed      -> knitwell.knitwell.catalog_items
-  pricing_feed      -> knitwell.knitwell.prices
-  inventory_feed    -> knitwell.knitwell.inventory_levels
-  customer_360_feed -> knitwell.knitwell.customer_360
-  ai_recommender    inventory_levels + catalog_items + prices -> rec_candidates
+  catalog_feed.<brand>      -> knitwell.<schema>.catalog_items
+  pricing_feed.<brand>      -> knitwell.<schema>.prices
+  inventory_feed.<brand>    -> knitwell.<schema>.inventory_levels
+  customer_360_feed.<brand> -> knitwell.<schema>.customer_360
+  ai_recommender.<brand>    inventory_levels + catalog_items + prices -> rec_candidates
 
 Every job sends an OpenLineage START, then COMPLETE (or FAIL), with Postgres
-dataset namespaces (postgres://<host>:5432, names knitwell.knitwell.<table>),
-so the catalog and lineage graph show feed -> inventory_levels -> recommender
--> rec_candidates.
+dataset namespaces (postgres://<host>:5432, names knitwell.<schema>.<table>) and
+a `brand` job tag, so lineage for one brand is its own path:
+inventory_feed.talbots -> knitwell.talbots.inventory_levels ->
+ai_recommender.talbots -> knitwell.talbots.rec_candidates.
 
 The Talbots incident (verticals/retail/plugins/stale_inventory_recs.py) publishes
 /cascade-state/retail-recs.json. While its phase is not "normal", the inventory
-feed skips that brand's rows: Talbots inventory_levels really goes stale, the
-inventory_feed run ends in FAIL (7 of 8 brands loaded), and the recommender
-keeps ranking Talbots sizes off the stale snapshot (rec_candidates shows the
-snapshot age).
+feed for that brand loads nothing: talbots.inventory_levels really goes stale,
+inventory_feed.talbots ends in FAIL, and ai_recommender.talbots keeps ranking
+sizes off the stale snapshot (rec_candidates shows the snapshot age). The other
+seven brands are untouched.
 """
 
 import json
@@ -39,7 +43,6 @@ BRANDS = ("ann-taylor", "loft", "talbots", "chicos", "whbm", "soma", "lane-bryan
 RECS_STATE_FILE = os.environ.get("RECS_STATE_FILE", "/cascade-state/retail-recs.json")
 JOB_NAMESPACE = "knitwell"
 DATABASE = "knitwell"
-SCHEMA = "knitwell"
 PRODUCER = "https://github.com/DataDog/dd-demo-toolkit/tree/main/dd-demo-toolkit/docker/retail_warehouse"
 JOB_TYPE_SCHEMA = "https://openlineage.io/spec/facets/2-0-3/JobTypeJobFacet.json"
 ERROR_SCHEMA = "https://openlineage.io/spec/facets/1-0-1/ErrorMessageRunFacet.json"
@@ -51,7 +54,7 @@ INTEGRATION = "knitwell-feeds"
 SERVICE = "knitwell-feed-loader"
 RECS_PER_BRAND = 10
 
-# job name -> (inputs, outputs), as table names in the knitwell schema.
+# job -> (inputs, outputs), as table names in the brand's schema.
 JOBS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "catalog_feed": ((), ("catalog_items",)),
     "pricing_feed": ((), ("prices",)),
@@ -59,6 +62,21 @@ JOBS: Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]] = {
     "customer_360_feed": ((), ("customer_360",)),
     "ai_recommender": (("inventory_levels", "catalog_items", "prices"), ("rec_candidates",)),
 }
+
+
+def schema_for(brand: str) -> str:
+    """Brand slug -> its Postgres schema (ann-taylor -> ann_taylor)."""
+    if brand not in BRANDS:
+        raise ValueError(f"unknown brand {brand!r}")
+    return brand.replace("-", "_")
+
+
+def job_name(job: str, brand: str) -> str:
+    """Per-brand OpenLineage job name, e.g. inventory_feed.talbots."""
+    if job not in JOBS:
+        raise ValueError(f"unknown job {job!r}")
+    return f"{job}.{schema_for(brand)}"
+
 
 logger = logging.getLogger("retail_feed_loader")
 
@@ -75,11 +93,6 @@ def stalled_brand(path: str = RECS_STATE_FILE) -> Optional[str]:
     if not isinstance(state, dict) or state.get("phase", "normal") == "normal":
         return None
     return state.get("brand") or "talbots"
-
-
-def inventory_brands(stalled: Optional[str]) -> List[str]:
-    """Brands the inventory feed loads this cycle: all of them, minus the stalled one."""
-    return [b for b in BRANDS if b != stalled]
 
 
 # -- feed values (integers only) -----------------------------------------------
@@ -99,8 +112,8 @@ def next_sale_price(list_price: float, rng: random.Random) -> float:
 
 
 # -- OpenLineage ---------------------------------------------------------------
-def dataset(table: str, host: str, port: int = 5432) -> Dict[str, str]:
-    return {"namespace": f"postgres://{host}:{port}", "name": f"{DATABASE}.{SCHEMA}.{table}"}
+def dataset(brand: str, table: str, host: str, port: int = 5432) -> Dict[str, str]:
+    return {"namespace": f"postgres://{host}:{port}", "name": f"{DATABASE}.{schema_for(brand)}.{table}"}
 
 
 def _tags(schema_url: str, pairs: Iterable[Tuple[str, str]]) -> Dict[str, Any]:
@@ -113,7 +126,8 @@ def _tags(schema_url: str, pairs: Iterable[Tuple[str, str]]) -> Dict[str, Any]:
 
 def build_run_event(
     event_type: str,
-    job_name: str,
+    job: str,
+    brand: str,
     run_id: str,
     host: str,
     event_time: Optional[datetime] = None,
@@ -121,11 +135,12 @@ def build_run_event(
     row_counts: Optional[Dict[str, int]] = None,
     run_tags: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """An OpenLineage RunEvent for one of JOBS, in the shape Datadog's
-    custom-jobs intake requires (jobType job facet is mandatory)."""
+    """An OpenLineage RunEvent for one brand's run of one of JOBS, in the shape
+    Datadog's custom-jobs intake requires (jobType job facet is mandatory)."""
     if event_type not in ("START", "RUNNING", "COMPLETE", "FAIL"):
         raise ValueError(f"unsupported eventType {event_type}")
-    inputs, outputs = JOBS[job_name]
+    name = job_name(job, brand)
+    inputs, outputs = JOBS[job]
     when = (event_time or datetime.now(timezone.utc)).astimezone(timezone.utc)
     run: Dict[str, Any] = {"runId": run_id}
     run_facets: Dict[str, Any] = {}
@@ -143,7 +158,7 @@ def build_run_event(
 
     out_datasets = []
     for table in outputs:
-        ds: Dict[str, Any] = dataset(table, host)
+        ds: Dict[str, Any] = dataset(brand, table, host)
         if row_counts and table in row_counts and event_type != "START":
             ds["outputFacets"] = {
                 "outputStatistics": {
@@ -162,7 +177,7 @@ def build_run_event(
         "run": run,
         "job": {
             "namespace": JOB_NAMESPACE,
-            "name": job_name,
+            "name": name,
             "facets": {
                 "jobType": {
                     "_producer": PRODUCER,
@@ -173,13 +188,14 @@ def build_run_event(
                 },
                 "tags": _tags(JOB_TAGS_SCHEMA, (
                     ("_dd.ol_service", SERVICE),
+                    ("brand", brand),
                     ("team", "dd-demo-retail"),
                     ("vertical", "retail"),
                     ("env", "demo"),
                 )),
             },
         },
-        "inputs": [dataset(t, host) for t in inputs],
+        "inputs": [dataset(brand, t, host) for t in inputs],
         "outputs": out_datasets,
     }
 
@@ -214,29 +230,24 @@ class LineageEmitter:
         return False
 
 
-# -- warehouse writes ----------------------------------------------------------
-UPSERT_INVENTORY = (
-    "INSERT INTO knitwell.inventory_levels (brand, sku, size, on_hand, updated_at) "
-    "VALUES (%s, %s, %s, %s, now()) ON CONFLICT (brand, sku, size) "
-    "DO UPDATE SET on_hand = EXCLUDED.on_hand, updated_at = EXCLUDED.updated_at"
-)
-
-RANK_RECOMMENDATIONS = f"""
+# -- warehouse writes (schema names come from schema_for, a fixed whitelist) --
+def rank_recommendations_sql(schema: str) -> str:
+    return f"""
 WITH ranked AS (
-    SELECT i.brand, i.sku, i.size, c.product_name, i.on_hand, i.updated_at,
-           row_number() OVER (PARTITION BY i.brand ORDER BY i.on_hand DESC, i.sku, i.size) AS rank
-    FROM knitwell.inventory_levels i
-    JOIN knitwell.catalog_items c USING (brand, sku)
-    JOIN knitwell.prices p USING (brand, sku)
+    SELECT i.sku, i.size, c.product_name, i.on_hand, i.updated_at,
+           row_number() OVER (ORDER BY i.on_hand DESC, i.sku, i.size) AS rank
+    FROM {schema}.inventory_levels i
+    JOIN {schema}.catalog_items c USING (sku)
+    JOIN {schema}.prices p USING (sku)
     WHERE i.on_hand > 0
 )
-INSERT INTO knitwell.rec_candidates
-    (brand, rank, sku, size, product_name, on_hand_at_snapshot, inventory_snapshot_at,
+INSERT INTO {schema}.rec_candidates
+    (rank, sku, size, product_name, on_hand_at_snapshot, inventory_snapshot_at,
      snapshot_age_min, generated_at)
-SELECT brand, rank, sku, size, product_name, on_hand, updated_at,
+SELECT rank, sku, size, product_name, on_hand, updated_at,
        round(extract(epoch FROM now() - updated_at) / 60)::int, now()
 FROM ranked WHERE rank <= {RECS_PER_BRAND}
-ON CONFLICT (brand, rank) DO UPDATE SET
+ON CONFLICT (rank) DO UPDATE SET
     sku = EXCLUDED.sku, size = EXCLUDED.size, product_name = EXCLUDED.product_name,
     on_hand_at_snapshot = EXCLUDED.on_hand_at_snapshot,
     inventory_snapshot_at = EXCLUDED.inventory_snapshot_at,
@@ -246,106 +257,116 @@ ON CONFLICT (brand, rank) DO UPDATE SET
 
 def stale_minutes(conn: Any, brand: str) -> int:
     with conn.cursor() as cur:
-        cur.execute(
-            "SELECT round(extract(epoch FROM now() - max(updated_at)) / 60)::int "
-            "FROM knitwell.inventory_levels WHERE brand = %s", (brand,))
+        cur.execute("SELECT round(extract(epoch FROM now() - max(updated_at)) / 60)::int "
+                    f"FROM {schema_for(brand)}.inventory_levels")
         row = cur.fetchone()
     return int(row[0] or 0) if row else 0
 
 
-def load_inventory(conn: Any, brands: Sequence[str], rng: random.Random) -> int:
+def load_inventory(conn: Any, brand: str, rng: random.Random) -> int:
+    schema = schema_for(brand)
     with conn.cursor() as cur:
-        cur.execute("SELECT brand, sku, size, on_hand FROM knitwell.inventory_levels "
-                    "WHERE brand = ANY(%s)", (list(brands),))
-        rows = [(b, s, z, next_on_hand(int(q), rng)) for b, s, z, q in cur.fetchall()]
-        cur.executemany(UPSERT_INVENTORY, rows)
+        cur.execute(f"SELECT sku, size, on_hand FROM {schema}.inventory_levels")
+        rows = [(s, z, next_on_hand(int(q), rng)) for s, z, q in cur.fetchall()]
+        cur.executemany(
+            f"INSERT INTO {schema}.inventory_levels (sku, size, on_hand, updated_at) "
+            "VALUES (%s, %s, %s, now()) ON CONFLICT (sku, size) "
+            "DO UPDATE SET on_hand = EXCLUDED.on_hand, updated_at = EXCLUDED.updated_at", rows)
     return len(rows)
 
 
-def load_catalog(conn: Any) -> int:
+def load_catalog(conn: Any, brand: str) -> int:
     with conn.cursor() as cur:
-        cur.execute("UPDATE knitwell.catalog_items SET updated_at = now()")
+        cur.execute(f"UPDATE {schema_for(brand)}.catalog_items SET updated_at = now()")
         return cur.rowcount
 
 
-def load_prices(conn: Any, rng: random.Random) -> int:
+def load_prices(conn: Any, brand: str, rng: random.Random) -> int:
+    schema = schema_for(brand)
     with conn.cursor() as cur:
-        cur.execute("SELECT brand, sku, list_price_usd FROM knitwell.prices")
-        rows = [(next_sale_price(float(lp), rng), b, s) for b, s, lp in cur.fetchall()]
-        cur.executemany("UPDATE knitwell.prices SET sale_price_usd = %s, updated_at = now() "
-                        "WHERE brand = %s AND sku = %s", rows)
+        cur.execute(f"SELECT sku, list_price_usd FROM {schema}.prices")
+        rows = [(next_sale_price(float(lp), rng), s) for s, lp in cur.fetchall()]
+        cur.executemany(f"UPDATE {schema}.prices SET sale_price_usd = %s, updated_at = now() "
+                        "WHERE sku = %s", rows)
     return len(rows)
 
 
-def load_customer_360(conn: Any, rng: random.Random) -> int:
+def load_customer_360(conn: Any, brand: str) -> int:
+    schema = schema_for(brand)
     with conn.cursor() as cur:
         cur.execute(
-            "UPDATE knitwell.customer_360 SET lifetime_orders = lifetime_orders + 1, "
-            "last_order_at = now() WHERE customer_id = ANY(%s)",
-            ([f"KW{n:06d}" for n in rng.sample(range(1, 2001), 40)],))
-        cur.execute("UPDATE knitwell.customer_360 SET updated_at = now()")
+            f"UPDATE {schema}.customer_360 SET lifetime_orders = lifetime_orders + 1, "
+            f"last_order_at = now() WHERE customer_id IN "
+            f"(SELECT customer_id FROM {schema}.customer_360 ORDER BY random() LIMIT 5)")
+        cur.execute(f"UPDATE {schema}.customer_360 SET updated_at = now()")
         return cur.rowcount
 
 
-def run_recommender(conn: Any) -> int:
+def run_recommender(conn: Any, brand: str) -> int:
     with conn.cursor() as cur:
-        cur.execute(RANK_RECOMMENDATIONS)
+        cur.execute(rank_recommendations_sql(schema_for(brand)))
         return cur.rowcount
 
 
 # -- one cycle -----------------------------------------------------------------
-def run_job(conn: Any, emitter: LineageEmitter, host: str, job: str, work, *,
+def run_job(conn: Any, emitter: LineageEmitter, host: str, job: str, brand: str, work, *,
             fail_message=None, run_tags: Optional[Dict[str, str]] = None) -> str:
-    """START -> work() -> COMPLETE/FAIL for one job. `work` returns the output
-    row count; `fail_message(rows)` returns an error string to end the run as
-    FAIL (after its partial writes commit)."""
+    """START -> work() -> COMPLETE/FAIL for one brand's run of one job. `work`
+    returns the output row count; `fail_message()` returns an error string to
+    end the run as FAIL instead (work is then skipped)."""
     run_id = str(uuid.uuid4())
-    emitter.emit(build_run_event("START", job, run_id, host, run_tags=run_tags))
+    name = job_name(job, brand)
+    extra = {"run_id": run_id, "job": name, "brand": brand}
+    emitter.emit(build_run_event("START", job, brand, run_id, host, run_tags=run_tags))
+    error = fail_message() if fail_message else None
+    if error:
+        emitter.emit(build_run_event("FAIL", job, brand, run_id, host, error=error, run_tags=run_tags))
+        logger.warning("%s FAIL: %s", name, error, extra=extra)
+        return "FAIL"
     try:
         rows = work()
         conn.commit()
     except Exception as exc:  # the run fails, the loop keeps going
         conn.rollback()
-        logger.exception("%s failed", job, extra={"run_id": run_id, "job": job})
-        emitter.emit(build_run_event("FAIL", job, run_id, host, error=f"{type(exc).__name__}: {exc}",
-                                     run_tags=run_tags))
+        logger.exception("%s failed", name, extra=extra)
+        emitter.emit(build_run_event("FAIL", job, brand, run_id, host,
+                                     error=f"{type(exc).__name__}: {exc}", run_tags=run_tags))
         return "FAIL"
-    counts = {JOBS[job][1][0]: rows}
-    error = fail_message(rows) if fail_message else None
-    status = "FAIL" if error else "COMPLETE"
-    emitter.emit(build_run_event(status, job, run_id, host, error=error, row_counts=counts,
-                                 run_tags=run_tags))
-    log = logger.warning if error else logger.info
-    log("%s %s (%d rows)%s", job, status, rows, f": {error}" if error else "",
-        extra={"run_id": run_id, "job": job})
-    return status
+    emitter.emit(build_run_event("COMPLETE", job, brand, run_id, host,
+                                 row_counts={JOBS[job][1][0]: rows}, run_tags=run_tags))
+    logger.info("%s COMPLETE (%d rows)", name, rows, extra=extra)
+    return "COMPLETE"
+
+
+def run_brand(conn: Any, emitter: LineageEmitter, host: str, brand: str, rng: random.Random,
+              stalled: Optional[str]) -> Dict[str, str]:
+    """One brand's five jobs. Only the stalled brand's inventory feed fails."""
+
+    def stall_error() -> Optional[str]:
+        if brand != stalled:
+            return None
+        return (f"{brand} inventory drop not received from the vendor feed "
+                f"(last load {stale_minutes(conn, brand)} min ago); 0 rows loaded")
+
+    return {
+        "catalog_feed": run_job(conn, emitter, host, "catalog_feed", brand,
+                                lambda: load_catalog(conn, brand)),
+        "pricing_feed": run_job(conn, emitter, host, "pricing_feed", brand,
+                                lambda: load_prices(conn, brand, rng)),
+        "inventory_feed": run_job(conn, emitter, host, "inventory_feed", brand,
+                                  lambda: load_inventory(conn, brand, rng), fail_message=stall_error,
+                                  run_tags={"incident_domain": "data-quality"} if brand == stalled else None),
+        "customer_360_feed": run_job(conn, emitter, host, "customer_360_feed", brand,
+                                     lambda: load_customer_360(conn, brand)),
+        "ai_recommender": run_job(conn, emitter, host, "ai_recommender", brand,
+                                  lambda: run_recommender(conn, brand)),
+    }
 
 
 def run_cycle(conn: Any, emitter: LineageEmitter, host: str, rng: random.Random,
-              state_path: str = RECS_STATE_FILE) -> Dict[str, str]:
+              state_path: str = RECS_STATE_FILE) -> Dict[str, Dict[str, str]]:
     stalled = stalled_brand(state_path)
-    brands = inventory_brands(stalled)
-    results = {
-        "catalog_feed": run_job(conn, emitter, host, "catalog_feed", lambda: load_catalog(conn)),
-        "pricing_feed": run_job(conn, emitter, host, "pricing_feed", lambda: load_prices(conn, rng)),
-    }
-
-    def stall_error(_rows: int) -> Optional[str]:
-        if not stalled:
-            return None
-        return (f"{stalled} inventory drop not received from the vendor feed "
-                f"(last load {stale_minutes(conn, stalled)} min ago); "
-                f"{len(brands)} of {len(BRANDS)} brands loaded")
-
-    results["inventory_feed"] = run_job(
-        conn, emitter, host, "inventory_feed", lambda: load_inventory(conn, brands, rng),
-        fail_message=stall_error,
-        run_tags={"incident_domain": "data-quality"} if stalled else None)
-    results["customer_360_feed"] = run_job(conn, emitter, host, "customer_360_feed",
-                                           lambda: load_customer_360(conn, rng))
-    results["ai_recommender"] = run_job(conn, emitter, host, "ai_recommender",
-                                        lambda: run_recommender(conn))
-    return results
+    return {brand: run_brand(conn, emitter, host, brand, rng, stalled) for brand in BRANDS}
 
 
 # -- entry point ---------------------------------------------------------------
@@ -361,6 +382,7 @@ class JsonFormatter(logging.Formatter):
         }
         if getattr(record, "run_id", None):
             out["openlineage"] = {"run_id": record.run_id, "job_name": getattr(record, "job", None)}
+            out["brand"] = getattr(record, "brand", None)
         if record.exc_info:
             out["error"] = {"stack": self.formatException(record.exc_info)}
         return json.dumps(out)

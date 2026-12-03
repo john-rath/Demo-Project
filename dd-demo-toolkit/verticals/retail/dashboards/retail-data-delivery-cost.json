@@ -755,7 +755,7 @@
         "tick_pos": "50%",
         "tick_edge": "left",
         "has_padding": true,
-        "content": "### 🗄️ Warehouse: the real knitwell Postgres tables behind the feeds ([lineage](/data-obs/lineage), [jobs](/data-jobs), [catalog](/datasets/catalog?integration=postgres))"
+        "content": "### 🗄️ Warehouse: the real knitwell Postgres tables, one schema per brand ([lineage](/data-obs/lineage), [jobs](/data-jobs), [catalog](/datasets/catalog?integration=postgres))"
       },
       "layout": {
         "x": 0,
