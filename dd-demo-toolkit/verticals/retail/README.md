@@ -13,6 +13,9 @@ KnitWell org, also set `DD_DEMO_MOCK_FLEET=false` and `DD_DEMO_AGENTIC=false`.
 Then use `make ui` (Deploy), or `dd-demo setup --vertical retail` followed by
 `make up`. The storefront is at <http://localhost:8810/loft>.
 
+Run `make` targets under 1Password (`op run`): the simulator needs the real
+`DD_API_KEY` and `DD_APP_KEY` for LLM Obs evaluations and host metrics.
+
 `make up` also starts the EY `llm-experiment` runner, which is always on. Stop
 it with `docker stop dd-demo-llm-experiment` for a KnitWell-only org.
 
@@ -89,6 +92,34 @@ trigger off, set `RETAIL_BITS_AUTO_INVESTIGATE=false` in `.env`.
 Timing for a live demo: the P1 monitor fires about 2 to 4 minutes after you
 trigger the incident, and Bits typically needs a few more minutes to conclude.
 Trigger about 10 minutes before you want to walk through the conclusion.
+
+## Infrastructure List (host tags and system metrics)
+
+No Agent runs for retail, so the service hosts (`pos-gw-01`, `payments-01`, and
+so on) exist only because spans carry `host.name`. On their own they have no
+host tags and no `system.*` metrics, so filtering the Infrastructure List by
+`team:dd-demo-retail` showed "No hosts found" and the CPU column was blank.
+`host_infra.enabled: true` in `config.yaml` turns on the simulator's
+`ServiceHostEmitter`, which:
+
+- tags each host through the API with `team`, `vertical`, `env` and `service`;
+- sends `system.cpu.user`, `system.load.1`, `system.mem.pct_usable` and
+  `system.disk.in_use` for each host. CPU and load follow the service's
+  incident latency, so a degraded service's host runs hot during an incident.
+
+Allow a minute or two after the simulator starts for the tags to appear. This
+needs `DD_API_KEY` and `DD_APP_KEY` resolved by `op run`, which is why
+`make up` and `make ui` must run under 1Password (see below).
+
+## LLM Observability evaluations
+
+The simulator's custom evaluations (relevance, inventory grounding, invented
+SKUs, brand voice) are submitted to Datadog's v2 evaluation intake and attach
+to the `product-recommender` traces. Two bugs used to drop them silently, and
+both are fixed: the simulator container now gets the real API and app keys (not
+the `op://` references from `.env`), and the payload uses the v2 shape. Failed
+submissions log at warning level, so `docker logs` on the simulator shows a
+regression right away.
 
 ## Assets (standalone; pick what fits the conversation)
 
