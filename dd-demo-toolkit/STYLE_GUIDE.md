@@ -344,9 +344,21 @@ tags and no `system.*` metrics. Symptom (retail, 2026-12-03): the Teams filter
 
 ✅ For a vertical with no Agent, set `host_infra: {enabled: true}` in
    `config.yaml`. `simulator/host_infra.py` then PUTs `team`/`vertical`/`env`/
-   `service` host tags (§1.10) and submits `system.cpu.user`, `system.load.1`,
-   `system.mem.pct_usable` and `system.disk.in_use` for each service host plus
-   `<vertical>-simulator`.
+   `service` host tags (§1.10) and submits the Agent's core `system.*` set
+   (cpu user/system/iowait/idle/num_cores, load 1/5/15 + norm, mem, disk, net,
+   io) for each service host plus `<vertical>-simulator`. The Infrastructure
+   List's CPU / IOWait / Load columns read `system.cpu.idle`,
+   `system.cpu.iowait` and `system.load.norm.15`: with only `cpu.user` and
+   `load.1` the hosts API returns `cpu: null` (retail, 2026-12-03).
+❌ Sending `system.mem.total/used/usable` in bytes. The Agent sends them in
+   **MiB** and Datadog scales them x1024² for display (the metadata unit says
+   "byte"), so a 16 GiB host read as 16 PiB. Send MiB.
+✅ The host-info panel (OS, CPU model, cores, IP) is host **metadata**, not
+   metrics. host_infra verticals stamp `datadog.host.use_as_metadata: true`,
+   `os.description`, `host.cpu.*` and `host.ip` on their service resources and
+   send `system.cpu.logical.count` / `physical.count` / `frequency` as OTLP
+   metrics per host (`utils/otel.setup_host_metadata_meters`). Processes,
+   containers and integrations still need a real Agent.
 ❌ Expecting `team`, or any other OTel resource attribute, to filter hosts in the
    Infrastructure List.
 

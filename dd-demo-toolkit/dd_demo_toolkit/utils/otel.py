@@ -15,11 +15,12 @@ infrastructure, not application code.
 
 import logging
 import os
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.semconv.resource import ResourceAttributes
 
+from opentelemetry.metrics import Observation
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
@@ -59,25 +60,29 @@ def setup_global_meter(
     endpoint: Optional[str] = None,
     insecure: bool = True,
     vertical_name: str = "dd-demo-toolkit",
+    host_attributes: Optional[Callable[[str], Dict[str, Any]]] = None,
 ) -> Tuple[MeterProvider, "Meter"]:
     """
     Set up the global MeterProvider for IoT device metrics.
 
     Device metrics don't carry a service.name resource — they represent
     infrastructure. The resource identifies the simulator itself, including
-    its own host (see ``simulator_hostname``).
+    its own host (see ``simulator_hostname``). ``host_attributes`` (host ->
+    attrs) adds host-metadata attributes for that host (``host_infra`` only).
 
     Returns:
         Tuple of (meter_provider, meter)
     """
     endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
 
+    host = simulator_hostname(vertical_name)
     resource = Resource.create({
         ResourceAttributes.SERVICE_NAME: f"{vertical_name}-simulator",
         ResourceAttributes.SERVICE_VERSION: "1.0.0",
         "deployment.environment.name": "demo",
-        "host.name": simulator_hostname(vertical_name),
+        "host.name": host,
         "team": f"dd-demo-{vertical_name}",
+        **(host_attributes(host) if host_attributes else {}),
     })
 
     metric_exporter = OTLPMetricExporter(endpoint=endpoint, insecure=insecure)
@@ -97,6 +102,7 @@ def setup_per_service_providers(
     insecure: bool = True,
     display_name: str = "Demo",
     vertical_name: str = "dd-demo-toolkit",
+    host_attributes: Optional[Callable[[str], Dict[str, Any]]] = None,
 ) -> Tuple[
     Dict[str, "Tracer"],
     Dict[str, logging.Logger],
@@ -119,6 +125,8 @@ def setup_per_service_providers(
         endpoint: OTLP gRPC endpoint.
         insecure: Whether to use insecure gRPC.
         display_name: Vertical display name for demo.display_name attribute.
+        host_attributes: Optional ``host -> attrs`` merged into each service
+                  resource (OS / CPU / IP host metadata, ``host_infra`` only).
 
     Returns:
         Tuple of:
@@ -159,6 +167,7 @@ def setup_per_service_providers(
             "service.framework": svc.get("framework", "unknown"),
             "demo.display_name": display_name,
             "team": f"dd-demo-{vertical_name}",
+            **(host_attributes(svc_host) if host_attributes else {}),
         })
         tp = TracerProvider(resource=resource)
         tp.add_span_processor(shared_processor)
@@ -186,6 +195,62 @@ def setup_per_service_providers(
         logger.info(f"  Tracer + Logger created for service: {svc_name} (host: {svc_host})")
 
     return tracers, service_loggers, shared_processor, tracer_providers, log_providers
+
+
+# hostmetrics-receiver instruments: counts and memory are non-monotonic sums,
+# frequency is a gauge. The Datadog exporter reads these per resource into the
+# host-info panel (Cores, Logical Processors, MHz).
+_HOST_METADATA_SUMS = {
+    "system.cpu.logical.count": "{cpu}",
+    "system.cpu.physical.count": "{cpu}",
+    "system.memory.limit": "By",
+}
+
+
+def setup_host_metadata_meters(
+    hosts: Dict[str, Dict[str, Any]],
+    metrics: Callable[[str], Dict[str, float]],
+    endpoint: Optional[str] = None,
+    insecure: bool = True,
+    export_interval_millis: int = 60_000,
+) -> List[MeterProvider]:
+    """
+    One MeterProvider per virtual host for the host-info CPU metrics.
+
+    The panel's Cores / Logical Processors / MHz come from OTLP metrics on a
+    resource with that host's ``host.name`` and ``datadog.host.use_as_metadata``,
+    so they can't ride the REST ``system.*`` series or the shared device meter.
+    All providers share ONE exporter (one gRPC channel, see
+    ``setup_per_service_providers``); values are static, so a slow interval.
+
+    Args:
+        hosts: ``{host: resource attrs}`` (host.name is added).
+        metrics: ``host -> {metric name: value}``.
+    """
+    endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
+    exporter = OTLPMetricExporter(endpoint=endpoint, insecure=insecure)
+    providers: List[MeterProvider] = []
+    for host, attrs in hosts.items():
+        resource = Resource.create({
+            "deployment.environment.name": "demo",
+            **attrs,
+            "host.name": host,
+        })
+        reader = PeriodicExportingMetricReader(
+            exporter, export_interval_millis=export_interval_millis,
+        )
+        mp = MeterProvider(resource=resource, metric_readers=[reader])
+        meter = mp.get_meter("dd-demo-toolkit.host")
+        for name, value in metrics(host).items():
+            cb = (lambda v: lambda _opts: [Observation(v)])(value)
+            if name in _HOST_METADATA_SUMS:
+                meter.create_observable_up_down_counter(
+                    name, callbacks=[cb], unit=_HOST_METADATA_SUMS[name],
+                )
+            else:
+                meter.create_observable_gauge(name, callbacks=[cb], unit="Hz")
+        providers.append(mp)
+    return providers
 
 
 def shutdown_all(
