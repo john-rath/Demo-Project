@@ -1,0 +1,425 @@
+"""Create / update / delete the real Datadog Synthetics for the KnitWell storefront.
+
+The storefront is not public: it is the `retail-storefront` compose service, so
+every test runs from a Synthetics **private location** whose worker sits on the
+compose network and reaches `http://retail-storefront:8080` by service DNS.
+
+What it manages (all tagged vertical:retail, dd-demo-toolkit:true,
+team:dd-demo-retail, service:knitwell-storefront):
+
+  * 8 browser tests "[Retail] <Brand> checkout journey": home, category, PDP,
+    add to bag, checkout with standard pay, then `#order-id` must be visible.
+  * 1 browser test "[Retail] LOFT express pay checkout": the same journey, but it
+    pays with Express Pay whenever the `express-pay-v2` flag offers it, plus a
+    few fresh-shopper express probes. Green normally (the flag is at 0%, so it
+    pays standard); red during the LOFT express-pay incident while the standard
+    pay tests stay green.
+  * 1 API test on POST /api/checkout (standard pay).
+
+Idempotent: tests are matched by name and updated in place (PUT), created when
+missing; `delete` removes every test carrying the managed tags. The private
+location is found by name, so its ID never has to live in `.env`.
+
+Usage (wrapped by `make retail-synthetics-create` / `-delete`, run under
+`op run` so the keys resolve; stdlib only, so the host python3 is enough):
+
+    python manage_synthetics.py private-location   # create PL + write worker config
+    python manage_synthetics.py create             # create or update every test
+    python manage_synthetics.py run                # trigger every test now
+    python manage_synthetics.py delete             # delete the tests (PL is kept)
+    python manage_synthetics.py delete-private-location
+
+Env:
+    DD_API_KEY, DD_APP_KEY, DD_SITE         Datadog auth
+    RETAIL_SYNTHETICS_PRIVATE_LOCATION_ID   optional "pl:..."; else looked up by name
+    DD_RUM_APPLICATION_ID                   optional; links browser tests to the
+                                            "KnitWell Storefront" RUM app
+    RETAIL_STOREFRONT_URL                   default http://retail-storefront:8080
+    RETAIL_SYNTHETICS_PL_CONFIG             default <toolkit>/.secrets/synthetics-pl-config.json
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import ssl
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+PL_NAME = "KnitWell Stores Lab (demo)"
+PL_DESCRIPTION = (
+    "Synthetics worker on the KnitWell demo compose network; reaches the private "
+    "retail-storefront service. Managed by dd-demo-toolkit."
+)
+DEFAULT_URL = "http://retail-storefront:8080"
+TOOLKIT_DIR = Path(__file__).resolve().parents[3]
+DEFAULT_PL_CONFIG = TOOLKIT_DIR / ".secrets" / "synthetics-pl-config.json"
+
+TAGS = ["vertical:retail", "dd-demo-toolkit:true", "team:dd-demo-retail", "service:knitwell-storefront"]
+
+# Slug (the storefront path) → display name, in the storefront's brand-bar order.
+BRANDS = {
+    "ann-taylor": "Ann Taylor",
+    "loft": "LOFT",
+    "talbots": "Talbots",
+    "chicos": "Chico's",
+    "whbm": "White House Black Market",
+    "soma": "Soma",
+    "lane-bryant": "Lane Bryant",
+    "haven-well-within": "Haven Well Within",
+}
+EXPRESS_BRAND = "loft"
+EXPRESS_PROBES = 3  # fresh-shopper express attempts after the main journey
+
+BROWSER_TICK_SEC = 300
+API_TICK_SEC = 60
+
+# Clicks Express Pay when the express-pay-v2 flag offers it, else Place order.
+# Synchronous on purpose: the next step waits for the outcome.
+PAY_EXPRESS_IF_OFFERED_JS = (
+    "const b = document.querySelector('#pay-express') || document.querySelector('#pay-standard');\n"
+    "if (!b) return false;\n"
+    "b.click();\n"
+    "return true;"
+)
+
+
+# ---------------------------------------------------------------------------
+# Payload builders (pure: hermetic tests exercise these directly)
+# ---------------------------------------------------------------------------
+
+
+def browser_test_name(brand: str) -> str:
+    return f"[Retail] {BRANDS[brand]} checkout journey"
+
+
+EXPRESS_TEST_NAME = f"[Retail] {BRANDS[EXPRESS_BRAND]} express pay checkout"
+API_TEST_NAME = "[Retail] Checkout API (standard pay)"
+
+
+def _css(selector: str) -> Dict[str, Any]:
+    return {"userLocator": {"failTestOnCannotLocate": True, "values": [{"type": "css", "value": selector}]}}
+
+
+def _click(name: str, selector: str) -> Dict[str, Any]:
+    return {"name": name, "type": "click", "allowFailure": False, "timeout": 30,
+            "params": {"element": _css(selector)}}
+
+
+def _present(name: str, selector: str, timeout: int = 30) -> Dict[str, Any]:
+    return {"name": name, "type": "assertElementPresent", "allowFailure": False, "timeout": timeout,
+            "params": {"element": _css(selector)}}
+
+
+def _journey_to_checkout(brand: str) -> List[Dict[str, Any]]:
+    name = BRANDS[brand]
+    return [
+        _present(f"{name} home page loads", ".cat-link"),
+        _click("Open the first category", ".cat-link"),
+        _click("Open a product (PDP)", ".product-card"),
+        _click("Pick size M", '.size[data-size="M"]'),
+        _click("Add to bag", "#add-to-cart"),
+        _click("Go to checkout", "#checkout"),
+    ]
+
+
+def browser_steps(brand: str, express: bool = False, base_url: str = DEFAULT_URL) -> List[Dict[str, Any]]:
+    steps = _journey_to_checkout(brand)
+    if not express:
+        steps += [
+            _click("Place order (standard pay)", "#pay-standard"),
+            _present("Order confirmation shows #order-id", "#order-id"),
+        ]
+        return steps
+    steps += [
+        {"name": "Pay with Express Pay when offered", "type": "assertFromJavascript",
+         "allowFailure": False, "timeout": 30, "params": {"code": PAY_EXPRESS_IF_OFFERED_JS}},
+        _present("Order confirmation shows #order-id", "#order-id", timeout=20),
+    ]
+    # Each fresh page load is a new shopper, so a new express-pay-v2 bucket:
+    # during the canary only part of LOFT traffic sees Express Pay.
+    for i in range(1, EXPRESS_PROBES + 1):
+        steps += [
+            {"name": f"Express probe {i}: fresh shopper at checkout", "type": "goToUrl",
+             "allowFailure": False, "timeout": 30, "params": {"value": f"{base_url}/{brand}/checkout"}},
+            {"name": f"Express probe {i}: pay with Express Pay when offered", "type": "assertFromJavascript",
+             "allowFailure": False, "timeout": 30, "params": {"code": PAY_EXPRESS_IF_OFFERED_JS}},
+            _present(f"Express probe {i}: order confirmed", "#order-id", timeout=20),
+        ]
+    return steps
+
+
+def rum_settings(rum_app_id: Optional[str], client_token_id: Optional[int] = None) -> Dict[str, Any]:
+    """Link the browser tests to the "KnitWell Storefront" RUM app, so each run's
+    RUM session shows up there (and the run links to its session)."""
+    if not rum_app_id:
+        return {"isEnabled": False}
+    settings: Dict[str, Any] = {"isEnabled": True, "applicationId": rum_app_id}
+    if client_token_id:
+        settings["clientTokenId"] = int(client_token_id)
+    return settings
+
+
+def browser_test_payload(brand: str, pl_id: str, base_url: str = DEFAULT_URL,
+                         rum_app_id: Optional[str] = None, express: bool = False,
+                         client_token_id: Optional[int] = None) -> Dict[str, Any]:
+    name = BRANDS[brand]
+    if express:
+        title = EXPRESS_TEST_NAME
+        message = (
+            f"{name} express pay checkout is failing from the KnitWell Stores Lab private location. "
+            "Standard pay journeys are separate tests: if they are green, suspect the express-pay-v2 flag."
+        )
+    else:
+        title = browser_test_name(brand)
+        message = f"{name} web checkout journey (home, PDP, bag, checkout, confirmation) is failing."
+    return {
+        "name": title,
+        "type": "browser",
+        "status": "live",
+        "message": message,
+        "tags": TAGS + [f"brand:{brand}"],
+        "locations": [pl_id],
+        "config": {
+            "request": {"method": "GET", "url": f"{base_url}/{brand}"},
+            "assertions": [],
+            "variables": [],
+        },
+        "options": {
+            "tick_every": BROWSER_TICK_SEC,
+            "min_failure_duration": 0,
+            "min_location_failed": 1,
+            "device_ids": ["laptop_large"],
+            # Standard pay has a 1% baseline issuer decline; one retry keeps that
+            # noise off the board without hiding a real regression.
+            "retry": {"count": 1, "interval": 1000},
+            "rumSettings": rum_settings(rum_app_id, client_token_id),
+            "monitor_options": {"renotify_interval": 0},
+        },
+        "steps": browser_steps(brand, express=express, base_url=base_url),
+    }
+
+
+def api_test_payload(pl_id: str, base_url: str = DEFAULT_URL) -> Dict[str, Any]:
+    return {
+        "name": API_TEST_NAME,
+        "type": "api",
+        "subtype": "http",
+        "status": "live",
+        "message": "KnitWell POST /api/checkout (standard pay) is failing or slow.",
+        "tags": TAGS + ["brand:loft"],
+        "locations": [pl_id],
+        "config": {
+            "request": {
+                "method": "POST",
+                "url": f"{base_url}/api/checkout",
+                "headers": {"Content-Type": "application/json"},
+                "body": json.dumps({"brand": "loft", "method": "standard", "total": 98}),
+                "timeout": 15,
+            },
+            "assertions": [
+                {"type": "statusCode", "operator": "is", "target": 200},
+                {"type": "responseTime", "operator": "lessThan", "target": 3000},
+                {"type": "body", "operator": "validatesJSONPath",
+                 "target": {"jsonPath": "$.ok", "operator": "is", "targetValue": "true"}},
+            ],
+        },
+        "options": {
+            "tick_every": API_TICK_SEC,
+            "min_failure_duration": 0,
+            "min_location_failed": 1,
+            "retry": {"count": 1, "interval": 500},
+            "monitor_options": {"renotify_interval": 0},
+        },
+    }
+
+
+def all_test_payloads(pl_id: str, base_url: str = DEFAULT_URL, rum_app_id: Optional[str] = None,
+                      client_token_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    tests = [browser_test_payload(b, pl_id, base_url, rum_app_id, client_token_id=client_token_id)
+             for b in BRANDS]
+    tests.append(browser_test_payload(EXPRESS_BRAND, pl_id, base_url, rum_app_id, express=True,
+                                      client_token_id=client_token_id))
+    tests.append(api_test_payload(pl_id, base_url))
+    return tests
+
+
+def private_location_payload() -> Dict[str, Any]:
+    return {"name": PL_NAME, "description": PL_DESCRIPTION, "tags": ["vertical:retail", "dd-demo-toolkit:true"]}
+
+
+def worker_config(config: Dict[str, Any]) -> Dict[str, Any]:
+    """The storefront lives on a private compose IP (172.x), which the worker's
+    default blocked ranges refuse; this location exists to reach exactly that."""
+    return {**config, "enableDefaultBlockedIpRanges": False}
+
+
+def is_managed(test: Dict[str, Any]) -> bool:
+    tags = set(test.get("tags") or [])
+    return {"dd-demo-toolkit:true", "vertical:retail", "service:knitwell-storefront"} <= tags
+
+
+# ---------------------------------------------------------------------------
+# Datadog API (stdlib only)
+# ---------------------------------------------------------------------------
+
+
+def _ssl_context() -> ssl.SSLContext:
+    # Some Homebrew Pythons ship without a CA bundle; prefer certifi's if present.
+    try:
+        import certifi
+
+        return ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        return ssl.create_default_context()
+
+
+class DatadogClient:
+    def __init__(self, api_key: str, app_key: str, site: str = "datadoghq.com") -> None:
+        self.base = f"https://api.{site}"
+        self.ctx = _ssl_context()
+        self.headers = {"DD-API-KEY": api_key, "DD-APPLICATION-KEY": app_key,
+                        "Content-Type": "application/json", "Accept": "application/json"}
+
+    def request(self, method: str, path: str, body: Optional[Dict[str, Any]] = None) -> Any:
+        data = json.dumps(body).encode() if body is not None else None
+        req = urllib.request.Request(self.base + path, data=data, method=method, headers=self.headers)
+        try:
+            with urllib.request.urlopen(req, timeout=60, context=self.ctx) as resp:
+                raw = resp.read()
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"{method} {path} -> {e.code}: {e.read()[:400].decode(errors='replace')}") from None
+        return json.loads(raw) if raw else {}
+
+
+def list_tests(client) -> List[Dict[str, Any]]:
+    return client.request("GET", "/api/v1/synthetics/tests").get("tests", [])
+
+
+def find_private_location(client, name: str = PL_NAME) -> Optional[Dict[str, Any]]:
+    for loc in client.request("GET", "/api/v1/synthetics/locations").get("locations", []):
+        if loc.get("name") == name and str(loc.get("id", "")).startswith("pl:"):
+            return loc
+    return None
+
+
+def ensure_private_location(client, config_path: Path) -> str:
+    """Create the private location once and write its worker config (secret)."""
+    existing = find_private_location(client)
+    if existing:
+        if not config_path.exists():
+            sys.exit(f"private location {existing['id']} exists but {config_path} is missing; its config "
+                     "can't be downloaded again. Run delete-private-location, then private-location.")
+        print(f"  = private location exists: {existing['id']}")
+        return existing["id"]
+    resp = client.request("POST", "/api/v1/synthetics/private-locations", private_location_payload())
+    pl_id = resp["private_location"]["id"]
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(worker_config(resp["config"]), f)
+    print(f"  + private location created: {pl_id} (worker config -> {config_path})")
+    return pl_id
+
+
+def upsert_tests(client, payloads: List[Dict[str, Any]]) -> Dict[str, str]:
+    """Create or update by name. Returns {name: public_id}."""
+    by_name = {t["name"]: t for t in list_tests(client) if is_managed(t)}
+    out, failed = {}, []
+    for p in payloads:
+        kind = p["type"]
+        current = by_name.get(p["name"])
+        try:
+            if current:
+                pid = current["public_id"]
+                client.request("PUT", f"/api/v1/synthetics/tests/{kind}/{pid}", p)
+                print(f"  = {kind:7} {pid}  {p['name']} (updated)")
+            else:
+                pid = client.request("POST", f"/api/v1/synthetics/tests/{kind}", p)["public_id"]
+                print(f"  + {kind:7} {pid}  {p['name']} (created)")
+        except RuntimeError as e:
+            # Keep going (e.g. an org's browser-test quota): the rest still deploy.
+            print(f"  ! {kind:7} {p['name']}: {e}")
+            failed.append(p["name"])
+            continue
+        out[p["name"]] = pid
+    if failed:
+        raise SystemExit(f"{len(failed)} test(s) not deployed: {', '.join(failed)}")
+    return out
+
+
+def delete_tests(client) -> List[str]:
+    ids = [t["public_id"] for t in list_tests(client) if is_managed(t)]
+    if ids:
+        client.request("POST", "/api/v1/synthetics/tests/delete", {"public_ids": ids})
+    print(f"  - deleted {len(ids)} KnitWell synthetic test(s)")
+    return ids
+
+
+def trigger_tests(client) -> List[str]:
+    ids = [t["public_id"] for t in list_tests(client) if is_managed(t)]
+    if ids:
+        client.request("POST", "/api/v1/synthetics/tests/trigger",
+                       {"tests": [{"public_id": i} for i in ids]})
+    print(f"  > triggered {len(ids)} KnitWell synthetic test(s)")
+    return ids
+
+
+def rum_client_token_id(client, rum_app_id: Optional[str]) -> Optional[int]:
+    """rumSettings wants the numeric ID of the RUM app's client token."""
+    if not rum_app_id:
+        return None
+    try:
+        attrs = client.request("GET", f"/api/v2/rum/applications/{rum_app_id}")["data"]["attributes"]
+    except (RuntimeError, KeyError) as e:
+        print(f"  ! RUM app lookup failed ({e}); browser tests won't be linked to RUM")
+        return None
+    return attrs.get("api_key_id")
+
+
+def resolve_pl_id(client) -> str:
+    pl_id = os.getenv("RETAIL_SYNTHETICS_PRIVATE_LOCATION_ID", "")
+    if pl_id:
+        return pl_id
+    loc = find_private_location(client)
+    if not loc:
+        sys.exit(f"no private location named {PL_NAME!r}; run `manage_synthetics.py private-location` first")
+    return loc["id"]
+
+
+def main(argv: List[str]) -> None:
+    action = argv[1] if len(argv) > 1 else "create"
+    api_key, app_key = os.getenv("DD_API_KEY", ""), os.getenv("DD_APP_KEY", "")
+    if not (api_key and app_key):
+        sys.exit("missing DD_API_KEY / DD_APP_KEY (run under `op run --env-file=.env --`)")
+    client = DatadogClient(api_key, app_key, os.getenv("DD_SITE", "datadoghq.com"))
+    config_path = Path(os.getenv("RETAIL_SYNTHETICS_PL_CONFIG", str(DEFAULT_PL_CONFIG)))
+
+    if action == "private-location":
+        ensure_private_location(client, config_path)
+    elif action == "create":
+        pl_id = resolve_pl_id(client)
+        rum_app_id = os.getenv("DD_RUM_APPLICATION_ID") or None
+        payloads = all_test_payloads(pl_id, os.getenv("RETAIL_STOREFRONT_URL", DEFAULT_URL),
+                                     rum_app_id, rum_client_token_id(client, rum_app_id))
+        upsert_tests(client, payloads)
+    elif action == "run":
+        trigger_tests(client)
+    elif action == "delete":
+        delete_tests(client)
+    elif action == "delete-private-location":
+        loc = find_private_location(client)
+        if loc:
+            client.request("DELETE", f"/api/v1/synthetics/private-locations/{loc['id']}")
+            print(f"  - deleted private location {loc['id']}")
+        else:
+            print("  no KnitWell private location to delete")
+    else:
+        sys.exit(f"unknown action {action!r}")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

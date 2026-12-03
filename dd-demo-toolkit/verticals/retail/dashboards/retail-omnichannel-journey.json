@@ -922,6 +922,63 @@
         "width": 4,
         "height": 3
       }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🤖 Synthetic checkout journeys (KnitWell Stores Lab private location)",
+        "background_color": "blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 25,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc",
+        "type": "manage_status",
+        "title": "Web checkout journey by brand (browser test, every 5 min)",
+        "query": "type:synthetics service:knitwell-storefront \"checkout journey\""
+      },
+      "layout": {
+        "x": 0,
+        "y": 26,
+        "width": 8,
+        "height": 4
+      }
+    },
+    {
+      "definition": {
+        "summary_type": "monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": true,
+        "sort": "name,asc",
+        "type": "manage_status",
+        "title": "LOFT checkout: standard vs express pay vs API",
+        "query": "type:synthetics service:knitwell-storefront brand:loft"
+      },
+      "layout": {
+        "x": 8,
+        "y": 26,
+        "width": 4,
+        "height": 4
+      }
     }
   ]
 }
