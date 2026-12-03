@@ -594,6 +594,34 @@ stayed No Data (job_type unresolved); create that one in the UI. Data
 Observability for PostgreSQL is Preview but enabled in AOP. Details and monitor
 IDs: `verticals/retail/README.md`. Tests: `tests/test_retail_feed_loader.py`.
 
+## 6a4. Retail Synthetics on a private location (2026-12-03)
+
+`docker/knitwell_storefront/synthetics/manage_synthetics.py` (stdlib only;
+`make retail-synthetics-pl|create|run|delete`) manages the "KnitWell Stores Lab
+(demo)" private location and the KnitWell checkout tests, idempotently by name.
+The `synthetics` profile turns on (Makefile + UI) once
+`.secrets/synthetics-pl-config.json` exists. Lessons:
+- The worker's config ships `enableDefaultBlockedIpRanges: true`, which blocks
+  the storefront's 172.x compose IP; the script writes it as `false`.
+- The worker image is amd64-only. Under Colima's **qemu** emulation Chrome
+  crashes on launch ("GPU process isn't usable" / `qemu: unknown option
+  'type=utility'`), so browser tests fail as "Cannot start browser"; API tests
+  work. Browser tests need Rosetta (`colima start --vz-rosetta`) or Docker Desktop.
+- Every test is ONE brand (`brand:<slug>`, display name in the test name); never
+  a blended pool. Per brand: a checkout journey (browser, or a multistep API test
+  for brands without a browser slot) + a checkout API test; LOFT adds express pay.
+- AOP caps browser tests org-wide (402 "Quota reached for browser tests: 5"), so 4
+  brands get browser journeys by default; `make retail-synthetics-create
+  SYNTH_BROWSER_BRANDS=all` switches every brand once the quota is raised (it prunes
+  the API journeys first). `create` keeps going past a rejected test, exits non-zero.
+- Prune/delete only touch tests whose name this script generates, so other
+  sessions' `service:knitwell-storefront` tests are safe.
+- API JSONPath assertions want `targetValue` as a string (`"true"`, not `true`).
+- Unhealthy browser runs are re-queued (up to 5x) and starve a low-concurrency
+  worker; pause browser tests while the worker can't start Chrome.
+
+---
+
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)
 
 **Datadog has no API to favorite/star a dashboard.** Favorites are a per-user
@@ -685,7 +713,7 @@ API client methods live in `utils/dd_api.py`
 
 ---
 
-## 6a3. KnitWell storefront: ddtrace, App & API Protection, LLM Obs (2026-12-03)
+## 6a5. KnitWell storefront: ddtrace, App & API Protection, LLM Obs (2026-12-03)
 
 `docker/knitwell_storefront/storefront.py` runs under `ddtrace-run` (compose
 `retail-storefront` command only; the flag controller and Bits investigator

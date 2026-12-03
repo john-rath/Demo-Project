@@ -90,8 +90,14 @@ _RETAIL_NET_PROFILE := $(if $(filter retail,$(_VERTICAL)),$(if $(filter false,$(
 _RETAIL_DO := $(shell grep '^DD_DEMO_RETAIL_DATAOBS=' .env 2>/dev/null | cut -d= -f2 | tr -d ' \r')
 _RETAIL_DO_PROFILE := $(if $(filter retail,$(_VERTICAL)),$(if $(filter false,$(_RETAIL_DO)),,--profile retail-dataobs),)
 
+# Activate the `synthetics` profile (private-location worker) whenever its config
+# exists at .secrets/synthetics-pl-config.json, same rule as the UI. For retail,
+# `make retail-synthetics-pl` writes it (KnitWell Stores Lab private location),
+# so the browser checkout tests can reach the private retail-storefront service.
+_SYNTH_PROFILE := $(if $(wildcard .secrets/synthetics-pl-config.json),--profile synthetics,)
+
 # Combined profile flags for the default lifecycle targets.
-_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE) $(_RETAIL_DO_PROFILE)
+_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE) $(_RETAIL_DO_PROFILE) $(_SYNTH_PROFILE)
 
 .PHONY: help check-op migrate-secrets \
         build rebuild up up-d down logs ps \
@@ -100,6 +106,8 @@ _LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_R
         up-mock-app down-mock-app build-mock-app logs-mock-app remediate \
         up-traffic down-traffic logs-traffic \
         up-synthetics down-synthetics synthetics-create synthetics-delete \
+        retail-synthetics-pl retail-synthetics-create retail-synthetics-run retail-synthetics-delete \
+        retail-synthetics-pause-browser retail-synthetics-resume-browser \
         rum-create rum-delete rum-provision ccm-generate ccm-upload \
         logs-payment-processor \
         logs-experiment incident \
@@ -304,7 +312,7 @@ remediate: ## Manually fire the on-prem remediation (clamp rtls poll rate) again
 
 ## -- Synthetics (drives RUM traffic via a private location) ------------------
 
-up-synthetics: check-op ## Start the Synthetics private-location worker (needs DATADOG_PRIVATE_LOCATION_CONFIG in .env)
+up-synthetics: check-op ## Start the Synthetics private-location worker (needs .secrets/synthetics-pl-config.json)
 	$(OP_RUN) $(COMPOSE) --profile synthetics up $(UP_FLAGS) -d synthetics-private-location
 
 down-synthetics: ## Stop the Synthetics private-location worker
@@ -319,6 +327,39 @@ synthetics-delete: check-op ## Delete the Sensing Hospital synthetic tests
 	$(OP_RUN) $(COMPOSE) --profile mock-app run --rm --no-deps \
 	  -e DD_API_KEY -e DD_APP_KEY -e DD_SITE \
 	  care-portal python synthetics/manage_synthetics.py delete
+
+# KnitWell (retail) Synthetics. Stdlib-only script, run in the storefront image
+# (it has CA certs, unlike some Homebrew Pythons). The private location is found
+# by name, so no PL ID is needed in .env. Every test is per brand (brand:<slug>).
+# AOP allows 5 browser tests, so by default 4 brands get a browser journey and the
+# other 4 an API journey; once the quota is raised, switch every brand to browser:
+#   make retail-synthetics-create SYNTH_BROWSER_BRANDS=all
+SYNTH_BROWSER_BRANDS ?=
+_RETAIL_SYNTH := $(OP_RUN) $(COMPOSE) --profile retail-storefront run --rm --no-deps \
+	  -e DD_API_KEY -e DD_APP_KEY -e DD_SITE -e DD_RUM_APPLICATION_ID \
+	  -e RETAIL_SYNTHETICS_BROWSER_BRANDS=$(SYNTH_BROWSER_BRANDS) \
+	  -e RETAIL_SYNTHETICS_PL_CONFIG=/secrets/synthetics-pl-config.json \
+	  -v ./docker/knitwell_storefront/synthetics:/synthetics:ro -v ./.secrets:/secrets \
+	  retail-storefront python /synthetics/manage_synthetics.py
+
+retail-synthetics-pl: check-op ## Create the KnitWell Stores Lab private location + write .secrets/synthetics-pl-config.json
+	@mkdir -p .secrets
+	$(_RETAIL_SYNTH) private-location
+
+retail-synthetics-create: check-op ## Create/update the per-brand KnitWell checkout synthetics (SYNTH_BROWSER_BRANDS=all once quota allows)
+	$(_RETAIL_SYNTH) create
+
+retail-synthetics-run: check-op ## Run every KnitWell synthetic test now (e.g. right after firing an incident)
+	$(_RETAIL_SYNTH) run
+
+retail-synthetics-pause-browser: check-op ## Pause the KnitWell browser tests (worker host can't run Chrome)
+	$(_RETAIL_SYNTH) pause-browser
+
+retail-synthetics-resume-browser: check-op ## Resume the KnitWell browser tests
+	$(_RETAIL_SYNTH) resume-browser
+
+retail-synthetics-delete: check-op ## Delete the KnitWell synthetic tests (keeps the private location)
+	$(_RETAIL_SYNTH) delete
 
 ## -- RUM application (browser frontend) --------------------------------------
 

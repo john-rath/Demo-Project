@@ -837,11 +837,8 @@
     },
     {
       "definition": {
-        "type": "query_value",
-        "title": "Talbots inventory staleness (min)",
-        "autoscale": true,
-        "precision": 0,
-        "custom_unit": "min",
+        "type": "toplist",
+        "title": "Inventory staleness by brand (min)",
         "requests": [
           {
             "response_format": "scalar",
@@ -849,13 +846,17 @@
               {
                 "data_source": "metrics",
                 "name": "t",
-                "query": "max:retail.warehouse.inventory_staleness_min{brand:talbots}",
+                "query": "max:retail.warehouse.inventory_staleness_min{*} by {brand}",
                 "aggregator": "last"
               }
             ],
             "formulas": [
               {
-                "formula": "t"
+                "formula": "t",
+                "limit": {
+                  "count": 8,
+                  "order": "desc"
+                }
               }
             ],
             "conditional_formats": [

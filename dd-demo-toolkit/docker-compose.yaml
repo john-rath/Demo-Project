@@ -775,7 +775,10 @@ services:
   # INSIDE the compose network so they can reach the local app (public managed
   # locations can't hit localhost). Gated by its own `synthetics` profile since
   # it needs a private-location config blob (create the PL in Datadog first).
-  # Drives the RUM-instrumented care-portal to generate browser traffic.
+  # Healthcare: drives the RUM-instrumented care-portal. Retail: runs the KnitWell
+  # checkout journeys against http://retail-storefront:8080 (same default
+  # network); `make retail-synthetics-pl` creates the PL and writes the config.
+  # The profile auto-activates (Makefile + UI) once that config file exists.
   synthetics-private-location:
     image: datadog/synthetics-private-location-worker:latest
     container_name: dd-demo-synthetics-pl
@@ -1105,6 +1108,8 @@ services:
       - DD_API_KEY=${DD_API_KEY:-}
       - DD_APP_KEY=${DD_APP_KEY:-}
     command: ["ddtrace-run", "uvicorn", "storefront:app", "--host", "0.0.0.0", "--port", "8080"]
+    depends_on:
+      - datadog-agent-retail   # APM, App & API Protection and LLM Obs go through it on 8126
     volumes:
       - cascade-state:/cascade-state   # rw: /_demo writes trigger files
     restart: unless-stopped
