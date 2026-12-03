@@ -111,7 +111,9 @@ def test_values_are_consistent_with_the_host_hardware(retail_services):
         p = host_profile(host)
         cores = p["logical_cores"]
         assert m["system.cpu.num_cores"] == cores
-        assert m["system.load.1"] == pytest.approx(m["system.load.norm.1"] * cores, abs=0.03)
+        # Both sides are rounded to 2 dp, so norm.1 * cores carries up to 0.005 * cores.
+        assert m["system.load.1"] == pytest.approx(
+            m["system.load.norm.1"] * cores, abs=0.005 * cores + 0.01)
         assert m["system.mem.total"] == p["mem_total"]
         assert m["system.mem.used"] + m["system.mem.usable"] == m["system.mem.total"]
         assert m["system.mem.usable"] / m["system.mem.total"] == pytest.approx(
