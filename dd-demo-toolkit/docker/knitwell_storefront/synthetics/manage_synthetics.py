@@ -69,7 +69,13 @@ PL_DESCRIPTION = (
     "retail-storefront service. Managed by dd-demo-toolkit."
 )
 DEFAULT_URL = "http://retail-storefront:8080"
-TOOLKIT_DIR = Path(__file__).resolve().parents[3]
+# <toolkit>/docker/knitwell_storefront/synthetics/ in the repo; the Make targets
+# mount just this folder at /synthetics and pass RETAIL_SYNTHETICS_PL_CONFIG.
+def toolkit_dir(script: Path) -> Path:
+    return script.parents[3] if len(script.parents) > 3 else script.parent
+
+
+TOOLKIT_DIR = toolkit_dir(Path(__file__).resolve())
 DEFAULT_PL_CONFIG = TOOLKIT_DIR / ".secrets" / "synthetics-pl-config.json"
 
 TAGS = ["vertical:retail", "dd-demo-toolkit:true", "team:dd-demo-retail", "service:knitwell-storefront"]

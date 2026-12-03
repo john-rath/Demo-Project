@@ -308,3 +308,11 @@ def test_pause_browser_only_touches_our_browser_tests_and_run_skips_paused(ms):
     assert len(paused) == 5 and all(dd.tests[p]["type"] == "browser" for p in paused)
     ms.trigger_tests(dd)
     assert len(dd.triggered) == 12 and not set(dd.triggered) & set(paused)
+
+
+
+def test_toolkit_dir_when_mounted_alone_like_the_make_targets_do(ms):
+    # `make retail-synthetics-*` mounts only the synthetics folder at /synthetics;
+    # parents[3] used to raise IndexError there, at import time.
+    assert ms.toolkit_dir(Path("/synthetics/manage_synthetics.py")) == Path("/synthetics")
+    assert ms.toolkit_dir(SCRIPT.resolve()) == SCRIPT.resolve().parents[3]
