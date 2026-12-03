@@ -67,6 +67,29 @@ Canary mechanics learned the hard way:
 - Control needs some baseline errors (the 6% recs-widget timeout), or the
   analysis reports `ZERO_VARIANCE` with no p-value.
 
+## Bits AI investigations (automatic on each incident)
+
+Each incident's opening alert is a **P1** monitor: LOFT *Checkout Failure Rate
+Elevated*, Talbots *Recommendations Grounded on Out-of-Stock Inventory*, and
+Chico's *Card-Testing Attack on Checkout*. When one goes to Alert,
+`retail-bits-investigator` starts a Bits investigation on that alert through
+Datadog's trigger API (`POST /api/v2/bits-ai/investigations`,
+`monitor_alert_trigger`). The investigation attaches to the alert, so it shows
+on the monitor's status page and under **Bits AI > Investigations** within
+about a minute of the alert. Every monitor carries a `service:` tag, so Bits can
+pivot into APM, logs and the Service Catalog.
+
+Why a sidecar and not the Auto-Investigate toggle: Datadog doesn't allow
+setting Auto-Investigate through the API or Terraform, and
+`dd-demo setup --clean` recreates every monitor, which would wipe a toggle set
+by hand. Any other alert can still be investigated by hand with **Investigate
+with Bits** on the monitor's status page or alert event. To turn the automatic
+trigger off, set `RETAIL_BITS_AUTO_INVESTIGATE=false` in `.env`.
+
+Timing for a live demo: the P1 monitor fires about 2 to 4 minutes after you
+trigger the incident, and Bits typically needs a few more minutes to conclude.
+Trigger about 10 minutes before you want to walk through the conclusion.
+
 ## Assets (standalone; pick what fits the conversation)
 
 | Asset | Use it to show |
@@ -79,7 +102,8 @@ Canary mechanics learned the hard way:
 | Notebooks | **LOFT Web Checkout Regression RCA** (flag → checkout → revenue) and **Talbots AI Recs Regression RCA** (data → AI → revenue). |
 | RUM → **KnitWell Storefront** | Real sessions with Session Replay, the view funnel (home → category → product → cart → checkout → confirmation), `express-pay-v2` feature-flag evaluations, errors and rage clicks. |
 | LLM Observability | Live traces in `ml_app:product-recommender`, plus **Experiments** in project *KnitWell Product Recommender*: 3 models × 2 prompt versions on relevance, inventory grounding, invented SKUs, brand voice and AI Guard refusal. |
-| Workflows | Auto-rollback of the flag, recommender fallback on a stale feed, and card-testing blocking. The "act" steps are no-ops until a connection is bound (see `workflows.yaml`). |
+| Bits AI | An investigation starts automatically on each incident's P1 alert (see above): the root cause, its evidence, and the hypothesis tree. |
+| Workflows | Express-pay evidence and notify (the canary guardrail does the rollback), recommender fallback on a stale feed, and card-testing blocking. The "act" steps are no-ops until a connection is bound (see `workflows.yaml`). |
 
 ## Live incidents (three, disjoint by brand, namespace, domain and time)
 

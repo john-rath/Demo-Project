@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from contextlib import contextmanager
 import logging
 
-from opentelemetry.trace import Status, StatusCode
+from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from dd_demo_toolkit.utils.otel import (
     setup_global_meter,
@@ -258,6 +258,24 @@ _DOWNSTREAM_TEMPLATES = {
     ],
     "swift": [],  # Mobile doesn't hit DB directly
 }
+
+
+def _route_of(operation_name: str) -> str:
+    """``"POST /api/pos/transaction"`` → ``"/api/pos/transaction"``.
+
+    Datadog builds the APM resource name from ``http.request.method`` +
+    ``http.route``; without a route every resource collapses to ``POST``/``GET``.
+    """
+    return operation_name.split(" ", 1)[-1] if " " in operation_name else operation_name
+
+
+def _child_window(cursor_ns: int, parent_end_ns: int, desired_ms: float) -> tuple:
+    """Start/end for a child span starting at ``cursor_ns`` that wants
+    ``desired_ms`` but must finish inside its parent (capped at 80% of the
+    time the parent has left, so siblings still fit)."""
+    remaining = max(0, parent_end_ns - cursor_ns)
+    duration = min(int(desired_ms * 1_000_000), int(remaining * 0.8))
+    return cursor_ns, cursor_ns + duration
 
 
 class SimulatorEngine:
@@ -812,17 +830,34 @@ class SimulatorEngine:
 
         http_method = "GET" if operation.name.startswith("GET") else "POST"
         http_status = 500 if should_error else 200
+        http_route = _route_of(operation.name)
+
+        # Spans carry the simulated latency as their real duration; without
+        # explicit timestamps they'd end in microseconds and APM latency
+        # would read ~0ms no matter what the config or a cascade says.
+        start_ns = time.time_ns()
+        end_ns = start_ns + int(latency_ms * 1_000_000)
 
         # --- Root span (service's own tracer) ---
+        # Kind SERVER is what makes Datadog compute trace.* stats (hits,
+        # errors, latency) for the service. An INTERNAL root span is ingested
+        # but produces no stats, so the APM service page shows "No data".
         with tracer.start_as_current_span(
             operation.name,
+            kind=SpanKind.SERVER,
+            start_time=start_ns,
+            end_on_exit=False,
             attributes={
                 "operation.name": operation.name,
                 "session.id": session_id,
                 "correlation.id": correlation_id,
                 "http.method": http_method,
+                "http.request.method": http_method,
                 "http.status_code": http_status,
-                "http.url": operation.name.split(" ", 1)[-1] if " " in operation.name else operation.name,
+                "http.response.status_code": http_status,
+                "http.route": http_route,
+                "http.url": http_route,
+                "url.path": http_route,
                 "demo.display_name": self.display_name,
                 "vertical": self.vertical_name,
                 "env": "demo",
@@ -865,17 +900,22 @@ class SimulatorEngine:
                 latency_hist.record(latency_ms, attributes=svc_attrs)
 
             # --- Downstream spans within this service (db, cache) ---
-            self._generate_downstream_spans(
+            # Children are laid out sequentially inside the root's window.
+            cursor_ns = start_ns + (end_ns - start_ns) // 50
+            cursor_ns = self._generate_downstream_spans(
                 tracer, svc_log, service, operation, log_extra,
+                cursor_ns=cursor_ns, parent_end_ns=end_ns,
             )
 
             # --- Cross-service dependency calls ---
             for dependency in service.dependencies:
                 if random.random() < dependency.probability:
-                    self._generate_cross_service_span(
+                    cursor_ns = self._generate_cross_service_span(
                         caller_service=service,
                         dependency=dependency,
                         correlation_id=correlation_id,
+                        cursor_ns=cursor_ns,
+                        parent_end_ns=end_ns,
                     )
 
             # Completion log
@@ -885,6 +925,7 @@ class SimulatorEngine:
                     operation.name, latency_ms, correlation_id[:8],
                     extra={**log_extra, "latency_ms": latency_ms},
                 )
+        root_span.end(end_time=end_ns)
 
     def _emit_incident_tx_logs(
         self,
@@ -920,11 +961,17 @@ class SimulatorEngine:
         service: ServiceProfile,
         operation: ServiceOperation,
         log_extra: Dict[str, Any],
-    ) -> None:
+        cursor_ns: int,
+        parent_end_ns: int,
+    ) -> int:
         """
         Generate downstream spans (db.query, cache.get) within the same
         service's tracer.  These show up as children of the root span and
         add realistic depth to traces.
+
+        Spans are CLIENT kind (outbound calls to a datastore) and are laid
+        out sequentially from ``cursor_ns`` inside the parent's window.
+        Returns the advanced cursor.
         """
         templates = _DOWNSTREAM_TEMPLATES.get(service.language, [])
         for tmpl in templates:
@@ -932,16 +979,22 @@ class SimulatorEngine:
             db_system = tmpl["system"]
             lat_min, lat_max = tmpl["latency_ms"]
             downstream_latency = random.uniform(lat_min, lat_max)
+            span_start, span_end = _child_window(
+                cursor_ns, parent_end_ns, downstream_latency
+            )
 
             with tracer.start_as_current_span(
                 span_name,
+                kind=SpanKind.CLIENT,
+                start_time=span_start,
+                end_on_exit=False,
                 attributes={
                     "db.system": db_system,
                     "db.operation": span_name.split(".")[1] if "." in span_name else "query",
                     "db.statement": f"SELECT ... /* {operation.name} */",
                     "peer.service": db_system,
                 },
-            ):
+            ) as span:
                 if svc_log:
                     svc_log.debug(
                         "%s %s latency=%.1fms",
@@ -952,74 +1005,133 @@ class SimulatorEngine:
                             "db.latency_ms": downstream_latency,
                         },
                     )
+            span.end(end_time=span_end)
+            cursor_ns = span_end
+        return cursor_ns
 
     def _generate_cross_service_span(
         self,
         caller_service: ServiceProfile,
         dependency: ServiceDependency,
         correlation_id: str,
-    ) -> None:
+        cursor_ns: int,
+        parent_end_ns: int,
+    ) -> int:
         """
-        Generate a cross-service span using the TARGET service's tracer.
+        Generate a cross-service call: a CLIENT span on the caller's tracer
+        wrapping a SERVER span on the TARGET service's tracer.
 
         This is the critical pattern for Datadog APM Service Map:
-        the child span is created with the target service's TracerProvider,
+        the inbound span is created with the target service's TracerProvider,
         so it carries the target's service.name resource.  Because it shares
         the same trace_id (via OTel context propagation), Datadog draws an
-        edge from caller → target on the Service Map.
+        edge from caller → target on the Service Map.  The SERVER kind on the
+        inbound span is what gives the target its own trace.* stats for the
+        called operation. Returns the advanced cursor.
         """
         target_tracer = self.tracers.get(dependency.service)
         target_log = self.service_loggers.get(dependency.service)
         target_service = self.services.get(dependency.service)
+        caller_tracer = self.tracers.get(caller_service.name)
 
-        if target_tracer is None:
-            return
+        if target_tracer is None or caller_tracer is None:
+            return cursor_ns
 
         target_host = target_service.host if target_service else "unknown"
         http_method = "POST" if "POST" in dependency.operation else "GET"
+        http_route = _route_of(dependency.operation)
 
-        with target_tracer.start_as_current_span(
+        # Target-side latency: the called operation's base latency, amplified
+        # by any active cascade targeting that service.
+        target_op = None
+        if target_service:
+            target_op = next(
+                (op for op in target_service.operations if op.name == dependency.operation),
+                None,
+            )
+        _, target_lat_mult = self._service_incident_multipliers(dependency.service)
+        desired_ms = (target_op.latency_base_ms if target_op else 50.0) * target_lat_mult
+        client_start, client_end = _child_window(cursor_ns, parent_end_ns, desired_ms)
+        # Small network hop on each side of the server span.
+        hop_ns = (client_end - client_start) // 50
+        server_start, server_end = client_start + hop_ns, client_end - hop_ns
+
+        with caller_tracer.start_as_current_span(
             dependency.operation,
+            kind=SpanKind.CLIENT,
+            start_time=client_start,
+            end_on_exit=False,
             attributes={
                 "http.method": http_method,
-                "http.url": dependency.operation.split(" ", 1)[-1] if " " in dependency.operation else dependency.operation,
+                "http.request.method": http_method,
+                "http.route": http_route,
+                "http.url": http_route,
+                "url.path": http_route,
                 "peer.service": dependency.service,
-                "span.kind": "client",
+                "server.address": target_host,
                 "demo.display_name": self.display_name,
                 "env": "demo",
             },
-        ):
-            if target_log:
-                target_log.info(
-                    "Inbound call from %s: %s correlation_id=%s host=%s",
-                    caller_service.name, dependency.operation,
-                    correlation_id[:8], target_host,
-                    extra={
-                        "service.name": dependency.service,
-                        "host.name": target_host,
-                        "env": "demo",
-                        "demo.display_name": self.display_name,
-                        "peer.service": caller_service.name,
-                        "correlation.id": correlation_id,
-                        "operation.name": dependency.operation,
-                    },
-                )
-
-            # Target service may also hit its own DB
-            if target_service:
-                templates = _DOWNSTREAM_TEMPLATES.get(target_service.language, [])
-                if templates:
-                    tmpl = random.choice(templates)
-                    lat_min, lat_max = tmpl["latency_ms"]
-                    with target_tracer.start_as_current_span(
-                        tmpl["name"],
-                        attributes={
-                            "db.system": tmpl["system"],
-                            "db.operation": "query",
-                            "peer.service": tmpl["system"],
+        ) as client_span:
+            with target_tracer.start_as_current_span(
+                dependency.operation,
+                kind=SpanKind.SERVER,
+                start_time=server_start,
+                end_on_exit=False,
+                attributes={
+                    "http.method": http_method,
+                    "http.request.method": http_method,
+                    "http.route": http_route,
+                    "http.url": http_route,
+                    "url.path": http_route,
+                    "http.status_code": 200,
+                    "http.response.status_code": 200,
+                    "demo.display_name": self.display_name,
+                    "env": "demo",
+                },
+            ) as server_span:
+                if target_log:
+                    target_log.info(
+                        "Inbound call from %s: %s correlation_id=%s host=%s",
+                        caller_service.name, dependency.operation,
+                        correlation_id[:8], target_host,
+                        extra={
+                            "service.name": dependency.service,
+                            "host.name": target_host,
+                            "env": "demo",
+                            "demo.display_name": self.display_name,
+                            "peer.service": caller_service.name,
+                            "correlation.id": correlation_id,
+                            "operation.name": dependency.operation,
                         },
-                    ):
-                        pass  # Span exists for trace depth
+                    )
+
+                # Target service may also hit its own DB
+                if target_service:
+                    templates = _DOWNSTREAM_TEMPLATES.get(target_service.language, [])
+                    if templates:
+                        tmpl = random.choice(templates)
+                        lat_min, lat_max = tmpl["latency_ms"]
+                        db_start, db_end = _child_window(
+                            server_start + hop_ns, server_end,
+                            random.uniform(lat_min, lat_max),
+                        )
+                        with target_tracer.start_as_current_span(
+                            tmpl["name"],
+                            kind=SpanKind.CLIENT,
+                            start_time=db_start,
+                            end_on_exit=False,
+                            attributes={
+                                "db.system": tmpl["system"],
+                                "db.operation": "query",
+                                "peer.service": tmpl["system"],
+                            },
+                        ) as db_span:
+                            pass  # Span exists for trace depth
+                        db_span.end(end_time=db_end)
+            server_span.end(end_time=server_end)
+        client_span.end(end_time=client_end)
+        return client_end
 
     # ------------------------------------------------------------------
     # Main loop
