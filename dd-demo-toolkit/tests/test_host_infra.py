@@ -21,7 +21,14 @@ from dd_demo_toolkit.simulator.engine import SimulatorEngine
 from dd_demo_toolkit.simulator.host_infra import ServiceHostEmitter
 from dd_demo_toolkit.utils.otel import simulator_hostname
 
-SYSTEM_METRICS = {"system.cpu.user", "system.load.1", "system.mem.pct_usable", "system.disk.in_use"}
+SYSTEM_METRICS = {
+    "system.cpu.user", "system.cpu.system", "system.cpu.iowait", "system.cpu.idle",
+    "system.cpu.num_cores",
+    "system.load.1", "system.load.5", "system.load.15",
+    "system.load.norm.1", "system.load.norm.5", "system.load.norm.15",
+    "system.mem.total", "system.mem.used", "system.mem.usable", "system.mem.pct_usable",
+    "system.disk.in_use", "system.net.bytes_rcvd", "system.net.bytes_sent", "system.io.util",
+}
 
 
 class FakeClient:
@@ -95,8 +102,8 @@ def test_system_metrics_attach_to_each_host_with_sane_precision(retail_config):
         by_host.setdefault(res["name"], set()).add(s["metric"])
         value = s["points"][0]["value"]
         assert value == round(value, 2)  # no long float tails
-        if s["metric"] == "system.cpu.user":
-            assert 2.0 <= value <= 97.0
+        if s["metric"].startswith("system.cpu.") and s["metric"] != "system.cpu.num_cores":
+            assert 0.0 <= value <= 100.0
         if s["metric"] in ("system.mem.pct_usable", "system.disk.in_use"):
             assert 0.0 <= value <= 1.0
     assert all(metrics == SYSTEM_METRICS for metrics in by_host.values())
@@ -127,8 +134,8 @@ def test_incident_latency_raises_host_cpu(retail_config):
         client.series.clear()
         emitter.tick(now=1_000 + 60 * i)
         for s in client.series:
-            if s["metric"] == "system.cpu.user":
-                v = s["points"][0]["value"]
+            if s["metric"] == "system.cpu.idle":  # the CPU column is 100 - idle
+                v = 100 - s["points"][0]["value"]
                 (degraded if s["resources"][0]["name"] == "checkout-01" else healthy).append(v)
     base = emitter.hosts["checkout-01"]["cpu_base"]
     assert sum(degraded) / len(degraded) > base * 1.8
