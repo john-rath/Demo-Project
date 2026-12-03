@@ -15,6 +15,7 @@ infrastructure, not application code.
 
 import logging
 import os
+import sys
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from opentelemetry.sdk.resources import Resource
@@ -56,6 +57,28 @@ def simulator_hostname(vertical_name: str) -> str:
     return f"{vertical_name.replace('_', '-')}-simulator"
 
 
+def telemetry_export_enabled() -> bool:
+    """
+    Whether the simulator may export OTLP telemetry (and post LLM evals).
+
+    False under pytest or with ``OTEL_SDK_DISABLED=true``. Tests build real
+    ``SimulatorEngine``s, and the default endpoint ``localhost:4317`` is the
+    live collector's published port, so before this guard every local test
+    run shipped range-midpoint device metrics (flag rollout 50%, feed
+    freshness 31 min, on every brand) into the demo org as ``retail-simulator``,
+    tripping per-brand monitors and Bits investigations across all brands.
+    """
+    if os.getenv("OTEL_SDK_DISABLED", "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return "pytest" not in sys.modules
+
+
+def otlp_endpoint(endpoint: Optional[str] = None) -> str:
+    """Explicit endpoint, else ``OTEL_EXPORTER_OTLP_ENDPOINT``, else localhost.
+    An empty env var counts as unset (``os.getenv`` would return ``""``)."""
+    return endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT") or "localhost:4317"
+
+
 def setup_global_meter(
     endpoint: Optional[str] = None,
     insecure: bool = True,
@@ -73,8 +96,6 @@ def setup_global_meter(
     Returns:
         Tuple of (meter_provider, meter)
     """
-    endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
-
     host = simulator_hostname(vertical_name)
     resource = Resource.create({
         ResourceAttributes.SERVICE_NAME: f"{vertical_name}-simulator",
@@ -85,12 +106,14 @@ def setup_global_meter(
         **(host_attributes(host) if host_attributes else {}),
     })
 
-    metric_exporter = OTLPMetricExporter(endpoint=endpoint, insecure=insecure)
-    metric_reader = PeriodicExportingMetricReader(
-        metric_exporter,
-        export_interval_millis=15_000,
-    )
-    meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
+    metric_readers = []
+    if telemetry_export_enabled():
+        metric_exporter = OTLPMetricExporter(endpoint=otlp_endpoint(endpoint), insecure=insecure)
+        metric_readers.append(PeriodicExportingMetricReader(
+            metric_exporter,
+            export_interval_millis=15_000,
+        ))
+    meter_provider = MeterProvider(resource=resource, metric_readers=metric_readers)
     meter = meter_provider.get_meter("dd-demo-toolkit")
 
     return meter_provider, meter
@@ -136,17 +159,22 @@ def setup_per_service_providers(
         - tracer_providers: List of all TracerProviders (needed for shutdown)
         - log_providers: List of all LoggerProviders (needed for shutdown)
     """
-    endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
+    exporting = telemetry_export_enabled()
+    endpoint = otlp_endpoint(endpoint)
 
     # Single shared exporter + processor (one gRPC connection).
     # Large queue to handle spans from all services + cross-service calls.
-    shared_exporter = OTLPSpanExporter(endpoint=endpoint, insecure=insecure)
-    shared_processor = BatchSpanProcessor(
-        shared_exporter,
-        max_queue_size=8192,
-        max_export_batch_size=512,
-        schedule_delay_millis=1000,
-    )
+    # Not exporting (tests): providers carry no processor, so spans and logs
+    # go nowhere unless a test attaches its own in-memory exporter.
+    shared_processor = None
+    if exporting:
+        shared_exporter = OTLPSpanExporter(endpoint=endpoint, insecure=insecure)
+        shared_processor = BatchSpanProcessor(
+            shared_exporter,
+            max_queue_size=8192,
+            max_export_batch_size=512,
+            schedule_delay_millis=1000,
+        )
 
     tracers: Dict[str, object] = {}
     service_loggers: Dict[str, logging.Logger] = {}
@@ -170,14 +198,16 @@ def setup_per_service_providers(
             **(host_attributes(svc_host) if host_attributes else {}),
         })
         tp = TracerProvider(resource=resource)
-        tp.add_span_processor(shared_processor)
+        if shared_processor:
+            tp.add_span_processor(shared_processor)
         tracer_providers.append(tp)
         tracers[svc_name] = tp.get_tracer(svc_name, "1.0.0")
 
         # --- LoggerProvider with same Resource (for trace-log correlation) ---
         log_provider = LoggerProvider(resource=resource)
-        log_exporter = OTLPLogExporter(endpoint=endpoint, insecure=insecure)
-        log_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
+        if exporting:
+            log_exporter = OTLPLogExporter(endpoint=endpoint, insecure=insecure)
+            log_provider.add_log_record_processor(BatchLogRecordProcessor(log_exporter))
         log_providers.append(log_provider)
 
         # Create a dedicated Python logger per service.
@@ -227,8 +257,9 @@ def setup_host_metadata_meters(
         hosts: ``{host: resource attrs}`` (host.name is added).
         metrics: ``host -> {metric name: value}``.
     """
-    endpoint = endpoint or os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
-    exporter = OTLPMetricExporter(endpoint=endpoint, insecure=insecure)
+    exporter = None
+    if telemetry_export_enabled():
+        exporter = OTLPMetricExporter(endpoint=otlp_endpoint(endpoint), insecure=insecure)
     providers: List[MeterProvider] = []
     for host, attrs in hosts.items():
         resource = Resource.create({
@@ -236,10 +267,12 @@ def setup_host_metadata_meters(
             **attrs,
             "host.name": host,
         })
-        reader = PeriodicExportingMetricReader(
-            exporter, export_interval_millis=export_interval_millis,
-        )
-        mp = MeterProvider(resource=resource, metric_readers=[reader])
+        readers = []
+        if exporter:
+            readers.append(PeriodicExportingMetricReader(
+                exporter, export_interval_millis=export_interval_millis,
+            ))
+        mp = MeterProvider(resource=resource, metric_readers=readers)
         meter = mp.get_meter("dd-demo-toolkit.host")
         for name, value in metrics(host).items():
             cb = (lambda v: lambda _opts: [Observation(v)])(value)

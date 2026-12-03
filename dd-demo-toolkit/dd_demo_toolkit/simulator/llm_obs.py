@@ -37,6 +37,8 @@ from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExport
 from opentelemetry.trace import SpanKind, StatusCode, Status
 from opentelemetry.semconv.resource import ResourceAttributes
 
+from dd_demo_toolkit.utils.otel import telemetry_export_enabled
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -1047,8 +1049,8 @@ class EvaluationSubmitter:
         self._api_key = os.environ.get("DD_API_KEY", "")
         site = os.environ.get("DD_SITE", "datadoghq.com")
         self._base_url = self.SITE_API_MAP.get(site, f"https://api.{site}")
-        self._enabled = bool(self._api_key)
-        if not self._enabled:
+        self._enabled = bool(self._api_key) and telemetry_export_enabled()
+        if not self._api_key:
             logger.warning("EvaluationSubmitter disabled — DD_API_KEY not set")
 
     def submit(
@@ -1263,15 +1265,19 @@ class LLMObsSubmitter:
             "demo.display_name": self._display_name,
         })
 
-        exporter = OTLPSpanExporter(endpoint=endpoint, insecure=insecure)
-        self._processor = BatchSpanProcessor(
-            exporter,
-            max_queue_size=2048,
-            max_export_batch_size=256,
-            schedule_delay_millis=2000,
-        )
+        # No exporter under pytest / OTEL_SDK_DISABLED (see telemetry_export_enabled).
+        self._processor = None
+        if telemetry_export_enabled():
+            exporter = OTLPSpanExporter(endpoint=endpoint, insecure=insecure)
+            self._processor = BatchSpanProcessor(
+                exporter,
+                max_queue_size=2048,
+                max_export_batch_size=256,
+                schedule_delay_millis=2000,
+            )
         self._provider = TracerProvider(resource=resource)
-        self._provider.add_span_processor(self._processor)
+        if self._processor:
+            self._provider.add_span_processor(self._processor)
         self._tracer = self._provider.get_tracer(
             self._service_name, "1.0.0"
         )
@@ -1303,7 +1309,8 @@ class LLMObsSubmitter:
 
     def shutdown(self) -> None:
         """Flush and shut down the tracer provider."""
-        self._processor.force_flush()
+        if self._processor:
+            self._processor.force_flush()
         self._provider.shutdown()
 
     # ------------------------------------------------------------------
