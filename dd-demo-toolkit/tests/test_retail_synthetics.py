@@ -125,7 +125,7 @@ def test_brand_journey_shape(ms):
     t = ms.browser_test_payload("talbots", PL, base_url="http://retail-storefront:8080")
     assert t["config"]["request"]["url"] == "http://retail-storefront:8080/talbots"
     assert t["options"]["tick_every"] == 300
-    assert _selectors(t) == [".cat-link", ".cat-link", ".product-card", '.size[data-size="M"]',
+    assert _selectors(t) == [".cats > .cat-link:first-child", ".cats > .cat-link:first-child", ".grid > .product-card:first-child", '.size[data-size="M"]',
                              "#add-to-cart", "#checkout", "#pay-standard", "#order-id"]
     last = t["steps"][-1]
     assert last["type"] == "assertElementPresent"

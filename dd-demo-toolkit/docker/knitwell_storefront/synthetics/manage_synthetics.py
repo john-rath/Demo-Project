@@ -169,9 +169,11 @@ def _present(name: str, selector: str, timeout: int = 30) -> Dict[str, Any]:
 def _journey_to_checkout(brand: str) -> List[Dict[str, Any]]:
     name = BRANDS[brand]
     return [
-        _present(f"{name} home page loads", ".cat-link"),
-        _click("Open the first category", ".cat-link"),
-        _click("Open a product (PDP)", ".product-card"),
+        # Selectors must match ONE element: browser steps fail on "Multiple
+        # elements found" (seen on the first real runs under Rosetta).
+        _present(f"{name} home page loads", ".cats > .cat-link:first-child"),
+        _click("Open the first category", ".cats > .cat-link:first-child"),
+        _click("Open a product (PDP)", ".grid > .product-card:first-child"),
         _click("Pick size M", '.size[data-size="M"]'),
         _click("Add to bag", "#add-to-cart"),
         _click("Go to checkout", "#checkout"),
