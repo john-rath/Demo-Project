@@ -20,6 +20,13 @@ plugins publish to the shared `cascade-state` volume:
 
 Empty DD_RUM_APPLICATION_ID / DD_CLIENT_TOKEN just leaves RUM dormant; the shop
 still works.
+
+APM: the backend traces /api/checkout and /api/recs with OpenTelemetry through
+the shared otel-collector (service `knitwell-storefront-api`). RUM sends W3C
+`traceparent` on those calls (allowedTracingUrls in index.html), so a shopper's
+failed checkout in Session Replay opens the backend trace that failed, down to
+the payment-orchestrator authorization span and its exception. No
+OTEL_EXPORTER_OTLP_ENDPOINT (local runs) or pytest → tracing stays off.
 """
 
 from __future__ import annotations
@@ -28,12 +35,19 @@ import asyncio
 import json
 import os
 import random
+import sys
 import time
 import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
+from opentelemetry import trace
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
+from opentelemetry.trace import SpanKind, Status, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 STATIC_DIR = Path(__file__).parent / "static"
 STATE_DIR = Path(os.getenv("CASCADE_STATE_DIR", "/cascade-state"))
@@ -51,7 +65,70 @@ _CDN_REGION = _SITE_TO_REGION.get(_SITE, "us1")
 
 BASELINE_FAIL_RATE = 0.01
 
+# Backend endpoints RUM propagates trace context to (keep in sync with index.html).
+TRACED_PATHS = ("/api/checkout", "/api/recs")
+API_SERVICE = os.getenv("STOREFRONT_API_SERVICE", "knitwell-storefront-api")
+_propagator = TraceContextTextMapPropagator()
+_tracer: trace.Tracer = trace.NoOpTracer()
+
+
+class ExpressPayAuthorizationError(Exception):
+    """payment-orchestrator timed out authorizing an express-pay order."""
+
+
+def setup_tracing(exporter=None) -> bool:
+    """Trace the API through the otel-collector. `exporter` (tests) swaps in
+    an in-memory exporter; otherwise tracing needs OTEL_EXPORTER_OTLP_ENDPOINT
+    and is off under pytest, so local runs never ship spans to the demo org."""
+    global _tracer
+    if exporter is not None:
+        processor = SimpleSpanProcessor(exporter)
+    else:
+        endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+        disabled = os.getenv("OTEL_SDK_DISABLED", "").strip().lower() in ("1", "true", "yes")
+        if not endpoint or disabled or "pytest" in sys.modules:
+            return False
+        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+        processor = BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, insecure=True))
+    provider = TracerProvider(resource=Resource.create({
+        "service.name": API_SERVICE,
+        "service.version": os.getenv("DD_VERSION", "2026.12.0"),
+        "deployment.environment.name": os.getenv("DD_ENV", "demo"),
+        # The simulated web host (already tagged team:dd-demo-retail, with CPU
+        # and memory), so the trace's host pivot lands on a populated host.
+        "host.name": os.getenv("STOREFRONT_API_HOST", "storefront-web-01"),
+        "service.language": "python",
+        "service.framework": "fastapi",
+        "team": "dd-demo-retail",
+    }))
+    provider.add_span_processor(processor)
+    _tracer = provider.get_tracer("knitwell-storefront")
+    return True
+
+
+setup_tracing()
+
 app = FastAPI(title="KnitWell Storefront")
+
+
+@app.middleware("http")
+async def trace_api(request: Request, call_next):
+    """One SERVER span per API call, continuing the RUM browser's trace."""
+    path = request.url.path
+    if path not in TRACED_PATHS:
+        return await call_next(request)
+    with _tracer.start_as_current_span(
+        f"{request.method} {path}",
+        context=_propagator.extract(dict(request.headers)),
+        kind=SpanKind.SERVER,
+        attributes={"http.request.method": request.method, "url.path": path, "http.route": path},
+    ) as span:
+        response = await call_next(request)
+        span.set_attribute("http.response.status_code", response.status_code)
+        if response.status_code >= 500:
+            span.set_status(Status(StatusCode.ERROR))
+        return response
 
 
 def _state(name: str) -> dict:
@@ -90,8 +167,14 @@ def ff_js() -> FileResponse:
 def recs(brand: str, sku: str) -> dict:
     s = _state("retail-recs.json")
     oos_share = float(s.get("rec_out_of_stock_share", 0.03)) if brand == s.get("brand") else 0.03
-    time.sleep(random.uniform(0.15, 0.4))
-    items = [{"slot": i, "in_stock": random.random() >= oos_share} for i in range(4)]
+    with _tracer.start_as_current_span(
+        "product-recommender.generate",
+        kind=SpanKind.CLIENT,
+        attributes={"peer.service": "product-recommendation-service", "brand": brand, "product.sku": sku},
+    ) as span:
+        time.sleep(random.uniform(0.15, 0.4))
+        items = [{"slot": i, "in_stock": random.random() >= oos_share} for i in range(4)]
+        span.set_attribute("recs.out_of_stock", sum(1 for i in items if not i["in_stock"]))
     return {"brand": brand, "anchor": sku, "model": "product-recommender", "items": items}
 
 
@@ -108,8 +191,22 @@ async def checkout(request: Request) -> JSONResponse:
         latency += 2.2 * degraded
     # Never time.sleep() here: this handler runs on the event loop, so a blocking
     # sleep stalls every request (pages, /_demo) while express pay is degraded.
-    await asyncio.sleep(latency)
-    if random.random() < fail_rate:
+    with _tracer.start_as_current_span(
+        "payment-orchestrator.authorize",
+        kind=SpanKind.CLIENT,
+        attributes={"peer.service": "payment-orchestrator", "brand": brand, "checkout.method": method},
+    ) as span:
+        await asyncio.sleep(latency)
+        failed = random.random() < fail_rate
+        if failed and method == "express":
+            try:
+                raise ExpressPayAuthorizationError("payment-orchestrator: authorization timed out")
+            except ExpressPayAuthorizationError as exc:
+                span.record_exception(exc)
+                span.set_status(Status(StatusCode.ERROR, str(exc)))
+        elif failed:
+            span.set_attribute("payment.outcome", "declined")
+    if failed:
         return JSONResponse(
             {"ok": False, "error": "ExpressPayAuthorizationError" if method == "express" else "PaymentDeclined",
              "detail": "payment-orchestrator: authorization timed out" if method == "express"
