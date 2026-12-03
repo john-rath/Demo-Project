@@ -46,6 +46,12 @@ services:
       # .env via env_file above. When DD_DEMO_SUB_VERTICAL is set
       # (e.g. "bd"), the Dockerfile CMD appends --sub-vertical so the
       # overlay's plugins load alongside base-vertical plugins.
+      # Override env_file's op:// literals with the keys `op run` resolved into
+      # the compose shell env (CLAUDE.md §0.5). The LLM Obs EvaluationSubmitter
+      # posts evals straight to the Datadog API; with the literal it was
+      # rejected silently and no custom evals reached LLM Obs.
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
     volumes:
       # Shared with authorization-db-worker (dbm profile) so the cascade plugin
       # can write the current phase and the DB worker can read it. When the dbm

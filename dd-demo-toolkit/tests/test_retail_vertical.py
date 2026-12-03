@@ -638,3 +638,23 @@ def test_retail_p1_monitors_open_each_incident_and_all_are_service_scoped():
                                    "incident_domain:fraud-security"], p1
     unscoped = [m["name"] for m in monitors if not any(t.startswith("service:") for t in m["tags"])]
     assert not unscoped, unscoped
+
+
+def test_llm_obs_eval_payload_matches_the_v2_intake_schema():
+    """The v2 eval-metric intake 400s on the flat v1-style body: every eval must be a
+    `metrics` entry joined to its span, with a decimal span ID and hex 128-bit trace ID."""
+    from dd_demo_toolkit.simulator.llm_obs import EvaluationSubmitter
+
+    p = EvaluationSubmitter.build_payload(
+        "7bbd8f2cdc7bb52f", "0505305B1B935D09BECBB46D8EE9AB37", "inventory_grounding", "score", 0.91,
+        "product-recommender", {"vertical": "retail"})
+    assert p["data"]["type"] == "evaluation_metric"
+    assert set(p["data"]["attributes"]) == {"metrics"}
+    (m,) = p["data"]["attributes"]["metrics"]
+    assert m["join_on"] == {"span": {"span_id": str(int("7bbd8f2cdc7bb52f", 16)),
+                                     "trace_id": "0505305b1b935d09becbb46d8ee9ab37"}}
+    assert m["ml_app"] == "product-recommender" and m["score_value"] == 0.91
+    assert "vertical:retail" in m["tags"]
+
+    cat = EvaluationSubmitter.build_payload("1", "2", "intent", "categorical", "gifting", "product-recommender")
+    assert cat["data"]["attributes"]["metrics"][0]["categorical_value"] == "gifting"

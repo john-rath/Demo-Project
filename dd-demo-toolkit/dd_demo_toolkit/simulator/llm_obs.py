@@ -1065,42 +1065,51 @@ class EvaluationSubmitter:
         if not self._enabled:
             return
 
-        # OTel uses hex IDs — Datadog API requires decimal strings
-        try:
-            decimal_span_id = str(int(span_id, 16)) if not span_id.isdigit() else span_id
-            decimal_trace_id = str(int(trace_id, 16)) if not trace_id.isdigit() else trace_id
-        except (ValueError, TypeError):
-            decimal_span_id = span_id
-            decimal_trace_id = trace_id
-
-        tag_list = ["source:otel"]
-        if tags:
-            tag_list.extend(f"{k}:{v}" for k, v in tags.items())
-
-        payload = {
-            "data": {
-                "type": "evaluation_metric",
-                "attributes": {
-                    "span_id": decimal_span_id,
-                    "trace_id": decimal_trace_id,
-                    "ml_app": ml_app,
-                    "label": label,
-                    "metric_type": metric_type,
-                    "timestamp_ms": int(time.time() * 1000),
-                    "tags": tag_list,
-                },
-            }
-        }
-
-        if metric_type == "categorical":
-            payload["data"]["attributes"]["categorical_value"] = value
-        else:
-            payload["data"]["attributes"]["score_value"] = value
+        payload = self.build_payload(span_id, trace_id, label, metric_type, value, ml_app, tags)
 
         # Fire-and-forget in background thread
         threading.Thread(
             target=self._post, args=(payload,), daemon=True
         ).start()
+
+    @staticmethod
+    def build_payload(
+        span_id: str,
+        trace_id: str,
+        label: str,
+        metric_type: str,
+        value: Any,
+        ml_app: str,
+        tags: Optional[Dict[str, str]] = None,
+    ) -> dict:
+        """Body for POST /api/intake/llm-obs/v2/eval-metric.
+
+        v2 takes a ``metrics`` list, each joined to its span via
+        ``join_on.span``; the flat v1-style body is rejected with a 400. The
+        span ID must be decimal (OTel gives hex); a 128-bit trace ID stays as
+        32-char lowercase hex, which is the only form v2 accepts for it.
+        """
+        def _decimal(hex_or_dec: str) -> str:
+            try:
+                return hex_or_dec if hex_or_dec.isdigit() else str(int(hex_or_dec, 16))
+            except (ValueError, TypeError):
+                return hex_or_dec
+
+        trace = trace_id.lower() if len(trace_id) == 32 and not trace_id.isdigit() else _decimal(trace_id)
+        tag_list = ["source:otel"]
+        if tags:
+            tag_list.extend(f"{k}:{v}" for k, v in tags.items())
+        metric = {
+            "eval_scope": "span",
+            "join_on": {"span": {"span_id": _decimal(span_id), "trace_id": trace}},
+            "ml_app": ml_app,
+            "label": label,
+            "metric_type": metric_type,
+            "timestamp_ms": int(time.time() * 1000),
+            "tags": tag_list,
+        }
+        metric["categorical_value" if metric_type == "categorical" else "score_value"] = value
+        return {"data": {"type": "evaluation_metric", "attributes": {"metrics": [metric]}}}
 
     def _post(self, payload: dict) -> None:
         """HTTP POST to evaluations endpoint."""
@@ -1120,7 +1129,7 @@ class EvaluationSubmitter:
                 if resp.status >= 300:
                     logger.warning(f"Eval submit failed: HTTP {resp.status}")
         except Exception as exc:
-            logger.debug(f"Eval submit error (non-fatal): {exc}")
+            logger.warning(f"Eval submit error (non-fatal): {exc}")
 
 
 class LLMObsSubmitter:
