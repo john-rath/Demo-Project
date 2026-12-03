@@ -627,3 +627,25 @@ API client methods live in `utils/dd_api.py`
   `DD_SITE` repo variable) and connect the GitHub source-code integration.
   Coverage is intentionally partial (~35%) — the uncovered paths are what the
   Bits AI Dev Agent ("Bits Code") targets to auto-generate tests for.
+
+---
+
+## 6a3. KnitWell storefront: ddtrace, App & API Protection, LLM Obs (2026-12-03)
+
+`docker/knitwell_storefront/storefront.py` runs under `ddtrace-run` (compose
+`retail-storefront` command only; the flag controller and Bits investigator
+share the image and run plain) with `DD_APPSEC_ENABLED`, sending to the retail
+Agent (`DD_AGENT_HOST=datadog-agent-retail`). Lessons from verifying it live:
+
+- ddtrace takes the AAP client IP from `X-Forwarded-For` only when it is a
+  **global** address (TEST-NET / RFC 5737 ranges are ignored), so the
+  card-testing bot in `shopper.py` uses hosting-style public ranges.
+- AAP's "Excessive payment failures from IP" rule (`def-000-zwj`) needs
+  `payment.failure` business-logic events (`track_custom_event` with
+  `status: failed`) and fires at >3 per IP in 5 minutes.
+- Raw attack payloads with spaces make urllib raise `InvalidURL`; encode them.
+- Datadog AI Guard is active in the AOP org: with `DD_AI_GUARD_ENABLED=true`
+  plus API and app keys, the assistant's policy step uses the real AI Guard
+  SDK; without keys it falls back to a local rule set and says so on the span.
+- Tests capture ddtrace spans with a `TraceFilter` that drops every trace and
+  patch FastAPI only for the test (`tests/test_storefront_tracing.py`).

@@ -31,7 +31,7 @@
         traceSampleRate: 100,
         allowedTracingUrls: [{
           match: function (url) {
-            return /^\/api\/(checkout|recs)$/.test(new URL(url, location.href).pathname);
+            return /^\/api\/(checkout|recs|assistant)$/.test(new URL(url, location.href).pathname);
           },
           propagatorTypes: ['tracecontext']
         }],
@@ -80,6 +80,22 @@
     td, th { padding:12px; border-bottom:1px solid var(--line); text-align:left; }
     h2 { font-weight:normal; font-size:28px; }
     .muted { color:var(--muted); font:14px system-ui; }
+    /* AI shopping assistant (home + product pages) */
+    #assistant-toggle { position:fixed; right:24px; bottom:24px; background:var(--accent); color:var(--accent-ink); border:0; border-radius:24px; padding:12px 18px; font:14px system-ui; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.18); }
+    #assistant { position:fixed; right:24px; bottom:80px; width:360px; max-width:calc(100vw - 32px); max-height:70vh; display:none; flex-direction:column; background:#fff; border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgba(0,0,0,.18); font:14px system-ui, sans-serif; }
+    #assistant.open { display:flex; }
+    #assistant .head { padding:12px 14px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+    #assistant-log { padding:12px 14px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px; min-height:120px; }
+    .msg { padding:8px 11px; border-radius:10px; max-width:88%; line-height:1.4; }
+    .msg.user { align-self:flex-end; background:var(--accent); color:var(--accent-ink); }
+    .msg.bot { align-self:flex-start; background:#f3f1ee; }
+    .msg.blocked { background:#fdf0e2; color:#7a4a12; }
+    .chips { display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 10px; }
+    .chip { border:1px solid var(--line); background:#fff; border-radius:14px; padding:5px 10px; font:12px system-ui; cursor:pointer; }
+    #assistant form { display:flex; gap:6px; padding:10px 14px; border-top:1px solid var(--line); }
+    #assistant-input { flex:1; border:1px solid var(--line); border-radius:6px; padding:8px; font:14px system-ui; }
+    #assistant-send { background:var(--accent); color:var(--accent-ink); border:0; border-radius:6px; padding:8px 12px; cursor:pointer; }
+    @media (max-width:640px) { #assistant { right:16px; } #assistant-toggle { right:16px; } }
   </style>
 </head>
 <body>
@@ -90,6 +106,14 @@
     <a id="go-cart">Bag (0)</a>
   </header>
   <main id="app"></main>
+  <button id="assistant-toggle" style="display:none">Ask a stylist</button>
+  <section id="assistant" aria-label="AI shopping assistant">
+    <div class="head"><b id="assistant-title">Stylist</b><span class="muted">AI assistant</span></div>
+    <div id="assistant-log"></div>
+    <div class="chips" id="assistant-chips"></div>
+    <form id="assistant-form"><input id="assistant-input" autocomplete="off" placeholder="Ask about fit, styling or gifts" />
+      <button id="assistant-send" type="submit">Send</button></form>
+  </section>
 <script>
 const BRANDS = {
   'ann-taylor':        { name: 'Ann Taylor',        accent: '#1f2a44', tag: 'Modern classics for work and beyond.' },
@@ -176,6 +200,7 @@ async function ensureFlags(brand) {
 }
 
 function view(name, brand) {
+  showAssistant(name, brand);
   rum(() => {
     window.DD_RUM.startView({ name, context: { brand } });
     // RUM keeps flag evaluations per view; re-evaluate (local, no network) so
@@ -201,6 +226,7 @@ async function render() {
   } else if (parts[1] === 'p') {
     const [p, cat] = findProduct(brand, parts[2]);
     if (!p) return go(`/${brand}`);
+    assist.product = p.name;
     view('product', brand);
     app.innerHTML = `<div class="pdp"><div class="swatch" style="background:${p.color}"></div><div>
       <div class="muted">${b.name} · ${cat}</div><h2>${p.name}</h2><div class="price">$${p.price}</div>
@@ -299,6 +325,66 @@ async function loadRecs(brand, p, cat) {
     rum(() => window.DD_RUM.addAction('rec_click', { brand, sku: card.dataset.sku, in_stock: card.dataset.instock === 'true' }));
   }, true));
 }
+
+// AI shopping assistant (POST /api/assistant): scripted stylist answers,
+// recorded with LLM Observability; prompt-injection attempts are refused.
+const ASSIST_PAGES = new Set(['home', 'product']);
+const assist = { brand: 'loft', page: 'home', product: '' };
+const CHIPS = { home: ['Gift ideas under $75', 'What ships free?', 'What is popular right now?'],
+  product: ['What goes with this?', 'Should I size up?', 'How do returns work?'] };
+function esc(t) { return t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+function md(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\n/g, '<br>'); }
+function addMsg(cls, html) {
+  const log = document.getElementById('assistant-log');
+  const el = document.createElement('div'); el.className = `msg ${cls}`; el.innerHTML = html;
+  log.appendChild(el); log.scrollTop = log.scrollHeight; return el;
+}
+function showAssistant(page, brand) {
+  if (page !== 'product') assist.product = '';
+  Object.assign(assist, { brand, page });
+  const on = ASSIST_PAGES.has(page);
+  document.getElementById('assistant-toggle').style.display = on ? '' : 'none';
+  if (!on) document.getElementById('assistant').classList.remove('open');
+  document.getElementById('assistant-title').textContent = `${BRANDS[brand].name} stylist`;
+  document.getElementById('assistant-chips').innerHTML = (CHIPS[page] || []).map(c =>
+    `<button class="chip" type="button">${c}</button>`).join('');
+}
+async function askAssistant(text) {
+  text = text.trim();
+  if (!text) return;
+  const { brand, page, product } = assist;
+  addMsg('user', esc(text));
+  rum(() => window.DD_RUM.addAction('assistant_message_sent', { brand, page, product, length: text.length }));
+  const pending = addMsg('bot', '<span class="muted">Thinking…</span>');
+  try {
+    const r = await fetch('/api/assistant', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ brand, message: text, product, page, session_id: SHOPPER_ID }) });
+    const data = await r.json();
+    if (!data.ok) throw new Error(`AssistantError: ${data.error || r.status}`);
+    pending.innerHTML = md(data.answer);
+    if (data.blocked) pending.classList.add('blocked');
+    rum(() => window.DD_RUM.addAction(data.blocked ? 'assistant_blocked' : 'assistant_reply',
+      { brand, page, intent: data.intent, blocked: !!data.blocked, model: data.model || null }));
+  } catch (err) {
+    pending.textContent = 'The stylist is unavailable right now. Please try again.';
+    rum(() => window.DD_RUM.addError(err, { brand, page, component: 'shopping-assistant' }));
+  }
+}
+document.getElementById('assistant-toggle').onclick = () => {
+  const open = document.getElementById('assistant').classList.toggle('open');
+  if (open && !document.getElementById('assistant-log').children.length)
+    addMsg('bot', md(`Hi! I'm the ${BRANDS[assist.brand].name} stylist. Ask me about fit, styling or gifts.`));
+  if (open) rum(() => window.DD_RUM.addAction('assistant_open', { brand: assist.brand, page: assist.page }));
+};
+document.getElementById('assistant-chips').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip');
+  if (chip) askAssistant(chip.textContent);
+});
+document.getElementById('assistant-form').onsubmit = (e) => {
+  e.preventDefault();
+  const input = document.getElementById('assistant-input');
+  askAssistant(input.value); input.value = '';
+};
 
 rum(() => {
   const tiers = ['Insider', 'Insider Plus', 'Classic Rewards', 'Love Soma Rewards'];
