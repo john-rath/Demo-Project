@@ -786,8 +786,27 @@ CI tests). Filter by resource sub-type and skip what your API can't delete.
 - `condition` — branch on values
 - `datadog_case` — create/update case
 
-### 7.3 Trigger by monitor tags, not monitor names
-Names change. Tags are stable. Always trigger via `monitor_tags`.
+### 7.3 Bind monitors by tags; Datadog triggers by `@workflow-<handle>`
+Names change. Tags are stable. Declare the binding with `monitor_tags`, but
+know what it compiles to: Datadog's `monitorTrigger` cannot select monitors
+by tag (it only takes `rateLimit`). A monitor starts a workflow when its
+message mentions `@workflow-<handle>`. At deploy the toolkit sets the spec
+`handle` (YAML `handle:` or a slug of the name) and appends that mention to
+every monitor in the same `monitors.yaml` carrying **all** the trigger's
+`monitor_tags`. So:
+- Make sure at least one monitor carries every tag in `monitor_tags`, or the
+  workflow never runs. Don't hand-write `@workflow-` mentions in monitor
+  YAML; the deploy adds them (once).
+- The mention fires on every notification (alert, warn and recovery).
+- Monitors from an older deploy have no mention and will not start the
+  workflow until redeployed or edited.
+
+### 7.3a Scope multi-brand workflows to the alerting brand
+When a monitor is grouped `by {brand}` (or any tenant-like key), set
+`scope_by: brand` on its workflow so each run reads only the brand that
+alerted, and name the brand in every message
+(`{{ Steps.resolve_brand.data.label }}`). Never let one brand's alert
+produce a fleet-wide summary. See WORKFLOW_ACTIONS.md rule 3c.
 
 ### 7.4 Action IDs
 Every YAML `type:` must resolve to a Datadog-registered `actionId` or
