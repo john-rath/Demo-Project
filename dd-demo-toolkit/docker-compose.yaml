@@ -1080,13 +1080,31 @@ services:
       - DD_RUM_APPLICATION_ID=${DD_RUM_APPLICATION_ID:-}
       - DD_CLIENT_TOKEN=${DD_CLIENT_TOKEN:-}
       - DD_SITE=${DD_SITE:-datadoghq.com}
-      - DD_SERVICE=knitwell-storefront
+      - DD_RUM_SERVICE=knitwell-storefront   # browser RUM app service
+      # Backend: ddtrace (APM + App & API Protection + LLM Observability) to the
+      # retail Agent. Only this service runs under ddtrace-run: the flag
+      # controller and Bits investigator share the image but don't trace.
+      - DD_SERVICE=knitwell-storefront-api
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
-      # Backend APM (service knitwell-storefront-api) via the shared collector.
-      # Only this service: the flag controller and Bits investigator share the
-      # image but have no endpoint, so they don't trace.
-      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog   # RUM sends W3C traceparent
+      - DD_APPSEC_ENABLED=true
+      # The simulated web host (team:dd-demo-retail, with CPU and memory), so
+      # the trace's host pivot lands on a populated host.
+      - DD_TRACE_REPORT_HOSTNAME=true
+      - DD_HOSTNAME=storefront-web-01
+      - DD_TAGS=team:dd-demo-retail
+      - DD_LLMOBS_ENABLED=true
+      - DD_LLMOBS_ML_APP=knitwell-shopping-assistant
+      - DD_LLMOBS_AGENTLESS_ENABLED=false   # via the Agent's EVP proxy
+      # Datadog AI Guard screens assistant prompts when enabled for the org
+      # (verified live in AOP; app key needs ai_guard_evaluate). Without keys a
+      # local policy stands in and the span says "simulated".
+      - DD_AI_GUARD_ENABLED=${RETAIL_AI_GUARD_ENABLED:-true}
+      - DD_API_KEY=${DD_API_KEY:-}
+      - DD_APP_KEY=${DD_APP_KEY:-}
+    command: ["ddtrace-run", "uvicorn", "storefront:app", "--host", "0.0.0.0", "--port", "8080"]
     volumes:
       - cascade-state:/cascade-state   # rw: /_demo writes trigger files
     restart: unless-stopped
@@ -1140,6 +1158,7 @@ services:
       - STOREFRONT_URL=http://retail-storefront:8080
       - SESSION_GAP_SEC=2
       - SHOPPER_WORKERS=4
+      - CARD_TESTER=true   # card-testing bot during the Chico's incident (AAP traffic)
     volumes:
       - ./docker/knitwell_storefront/shopper.py:/app/shopper.py:ro
       - cascade-state:/cascade-state:ro

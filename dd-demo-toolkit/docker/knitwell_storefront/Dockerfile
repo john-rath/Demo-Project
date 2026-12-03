@@ -19,9 +19,11 @@ WORKDIR /app
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY storefront.py flag_controller.py bits_investigator.py /app/
+COPY storefront.py assistant.py flag_controller.py bits_investigator.py /app/
 COPY static /app/static
 COPY --from=ff /build/ff.js /app/static/ff.js
 
 EXPOSE 8080
+# The retail-storefront compose service wraps this in `ddtrace-run` (APM, App &
+# API Protection, LLM Observability); the image's other services run plain.
 CMD ["uvicorn", "storefront:app", "--host", "0.0.0.0", "--port", "8080"]

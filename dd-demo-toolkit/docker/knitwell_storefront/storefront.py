@@ -17,16 +17,29 @@ plugins publish to the shared `cascade-state` volume:
   /cascade-state/retail-recs.json — Talbots inventory-feed stall; while it's
       active, a share of Talbots "complete the look" recommendations come back
       out of stock in the shopper's size.
+  /cascade-state/retail-security.json — Chico's card-testing attack; shopper.py
+      sends real card-testing bursts at /api/checkout while it's active.
 
 Empty DD_RUM_APPLICATION_ID / DD_CLIENT_TOKEN just leaves RUM dormant; the shop
 still works.
 
-APM: the backend traces /api/checkout and /api/recs with OpenTelemetry through
-the shared otel-collector (service `knitwell-storefront-api`). RUM sends W3C
-`traceparent` on those calls (allowedTracingUrls in index.html), so a shopper's
-failed checkout in Session Replay opens the backend trace that failed, down to
-the payment-orchestrator authorization span and its exception. No
-OTEL_EXPORTER_OTLP_ENDPOINT (local runs) or pytest → tracing stays off.
+APM + App & API Protection: the service runs under `ddtrace-run` (compose
+command) with DD_APPSEC_ENABLED, as service `knitwell-storefront-api`, sending
+to the retail Datadog Agent. ddtrace's FastAPI integration owns the request
+span and the In-App WAF inspects every request (scanner user agents, injection
+payloads, client IP from X-Forwarded-For); declined card authorizations are
+reported as `payment.failure` business-logic events, which is what AAP's
+"Excessive payment failures from IP" rule counts. RUM sends W3C `traceparent`
+on TRACED_PATHS (allowedTracingUrls in index.html), so a shopper's failed
+checkout in Session Replay opens the backend trace that failed, down to the
+payment-orchestrator authorization span and its exception.
+
+AI shopping assistant: POST /api/assistant, recorded with the LLM Observability
+SDK (ml_app knitwell-shopping-assistant). Answers are scripted (assistant.py);
+a policy step screens every prompt first, with Datadog AI Guard when the
+storefront has AI Guard keys and the org has it, else a local rule set
+(reported as simulated on the span). Not under ddtrace-run, or under pytest →
+tracing, AAP events and LLM Observability stay off.
 """
 
 from __future__ import annotations
@@ -38,16 +51,15 @@ import random
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
-from opentelemetry import trace
-from opentelemetry.sdk.resources import Resource
-from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
-from opentelemetry.trace import SpanKind, Status, StatusCode
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+sys.path.insert(0, str(Path(__file__).parent))
+import assistant  # noqa: E402
 
 STATIC_DIR = Path(__file__).parent / "static"
 STATE_DIR = Path(os.getenv("CASCADE_STATE_DIR", "/cascade-state"))
@@ -66,45 +78,142 @@ _CDN_REGION = _SITE_TO_REGION.get(_SITE, "us1")
 BASELINE_FAIL_RATE = 0.01
 
 # Backend endpoints RUM propagates trace context to (keep in sync with index.html).
-TRACED_PATHS = ("/api/checkout", "/api/recs")
-API_SERVICE = os.getenv("STOREFRONT_API_SERVICE", "knitwell-storefront-api")
-_propagator = TraceContextTextMapPropagator()
-_tracer: trace.Tracer = trace.NoOpTracer()
+TRACED_PATHS = ("/api/checkout", "/api/recs", "/api/assistant")
+# Housekeeping requests dropped before they reach the Agent (health checks,
+# the /_demo page polling, static config). AAP-flagged ones are always kept.
+UNTRACED_PREFIXES = ("/healthz", "/config.js", "/ff.js", "/_demo", "/api/demo/")
+API_SERVICE = os.getenv("DD_SERVICE", "knitwell-storefront-api")
+# `brand` span tag values (the vertical's existing tag key): every span of a
+# request carries the brand it was for, so APM, AAP and LLM Observability split
+# by brand instead of pooling all eight.
+BRANDS = frozenset(assistant.BRANDS)
+# ddtrace stamps DD_HOSTNAME only on brand-new root spans, so traces that
+# continue a RUM traceparent would land on the Agent's host; the trace
+# processor stamps the service entry span of those too.
+REPORT_HOST = (os.getenv("DD_HOSTNAME", "")
+               if os.getenv("DD_TRACE_REPORT_HOSTNAME", "").lower() in ("1", "true") else "")
+
+# BINs from the stolen-card lists the card-testing bot works through. The
+# simulated issuer declines most of them, as a real issuer would; real shoppers
+# pay with a saved wallet and send no card block at all.
+TESTED_BINS = ("414720", "426684", "440066", "476173", "517805", "542418", "601100")
+CARD_TEST_DECLINE_RATE = 0.85
+DECLINE_REASONS = (("do_not_honor", 40), ("invalid_cvc", 25), ("insufficient_funds", 20), ("expired_card", 15))
+
+_tracer = None   # ddtrace tracer once setup_tracing() enables it
+_llmobs = None   # ddtrace.llmobs.LLMObs once LLM Observability is enabled
+_ai_guard = None  # ddtrace AI Guard client when the org and keys allow it
 
 
 class ExpressPayAuthorizationError(Exception):
     """payment-orchestrator timed out authorizing an express-pay order."""
 
 
-def setup_tracing(exporter=None) -> bool:
-    """Trace the API through the otel-collector. `exporter` (tests) swaps in
-    an in-memory exporter; otherwise tracing needs OTEL_EXPORTER_OTLP_ENDPOINT
-    and is off under pytest, so local runs never ship spans to the demo org."""
-    global _tracer
-    if exporter is not None:
-        processor = SimpleSpanProcessor(exporter)
-    else:
-        endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
-        disabled = os.getenv("OTEL_SDK_DISABLED", "").strip().lower() in ("1", "true", "yes")
-        if not endpoint or disabled or "pytest" in sys.modules:
-            return False
-        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+class _NoSpan:
+    def set_tag(self, *_a, **_k):
+        pass
 
-        processor = BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoint, insecure=True))
-    provider = TracerProvider(resource=Resource.create({
-        "service.name": API_SERVICE,
-        "service.version": os.getenv("DD_VERSION", "2026.12.0"),
-        "deployment.environment.name": os.getenv("DD_ENV", "demo"),
-        # The simulated web host (already tagged team:dd-demo-retail, with CPU
-        # and memory), so the trace's host pivot lands on a populated host.
-        "host.name": os.getenv("STOREFRONT_API_HOST", "storefront-web-01"),
-        "service.language": "python",
-        "service.framework": "fastapi",
-        "team": "dd-demo-retail",
-    }))
-    provider.add_span_processor(processor)
-    _tracer = provider.get_tracer("knitwell-storefront")
+    def set_metric(self, *_a, **_k):
+        pass
+
+    def set_exc_info(self, *_a, **_k):
+        pass
+
+
+@contextmanager
+def _span(name: str, peer_service: str, **tags):
+    """A client span under the current request span (no-op when tracing is off)."""
+    if _tracer is None:
+        yield _NoSpan()
+        return
+    with _tracer.trace(name, service=API_SERVICE, resource=name) as span:
+        span.set_tag("span.kind", "client")
+        span.set_tag("peer.service", peer_service)
+        for key, value in tags.items():
+            if key != "brand" or value in BRANDS:
+                span.set_tag(key, value)
+        yield span
+
+
+def _brand_from_path(path: str):
+    first = (path or "").lstrip("/").split("/", 1)[0]
+    return first if first in BRANDS else None
+
+
+def _local_root(trace):
+    """The service entry span. With a RUM traceparent it has a parent (the
+    browser span), so look for the span whose parent isn't in this chunk."""
+    ids = {s.span_id for s in trace}
+    return next((s for s in trace if s.parent_id not in ids), trace[0])
+
+
+def _drop_noise_filter():
+    from ddtrace.trace import TraceFilter
+
+    class BrandAndNoise(TraceFilter):
+        """Drops housekeeping traces; copies the request's `brand` onto every
+        span in the trace (framework, LLM Observability and AI Guard spans too);
+        stamps the reported host on RUM-continued traces."""
+
+        def process_trace(self, trace):
+            if not trace:
+                return trace
+            root = _local_root(trace)
+            appsec = any(s.get_tag("appsec.event") == "true" for s in trace)
+            path = root.get_tag("http.route") or urlparse(root.get_tag("http.url") or "").path
+            if not appsec and path.startswith(UNTRACED_PREFIXES):
+                return None
+            # Requests AAP blocks never reach the handler: fall back to the
+            # page the request came from (Referer), which AAP records.
+            brand = root.get_tag("brand") or _brand_from_path(
+                urlparse(root.get_tag("http.request.headers.referer") or "").path)
+            if brand:
+                for span in trace:
+                    if not span.get_tag("brand"):
+                        span.set_tag("brand", brand)
+            if REPORT_HOST and not root.get_tag("_dd.hostname"):
+                root.set_tag("_dd.hostname", REPORT_HOST)
+            return trace
+
+    return BrandAndNoise()
+
+
+def setup_tracing(tracer=None, trace_processors=()) -> bool:
+    """Use ddtrace's tracer: the one `ddtrace-run` bootstrapped, or `tracer`
+    from a test (with `trace_processors` capturing spans so nothing is sent).
+    Off under pytest without one, so local runs never ship spans to the org."""
+    global _tracer, _llmobs, _ai_guard
+    if tracer is None:
+        if "ddtrace.bootstrap.sitecustomize" not in sys.modules or "pytest" in sys.modules:
+            return False
+        from ddtrace.trace import tracer
+        try:
+            from ddtrace.llmobs import LLMObs
+            _llmobs = LLMObs if LLMObs.enabled else None
+        except Exception:
+            _llmobs = None
+        _ai_guard = _new_ai_guard_client()
+    tracer.configure(trace_processors=[_drop_noise_filter(), *trace_processors])
+    _tracer = tracer
     return True
+
+
+def _new_ai_guard_client():
+    """Datadog AI Guard needs an API key, an app key with ai_guard_evaluate,
+    AI Guard activated for the org, and DD_AI_GUARD_ENABLED=true here."""
+    if os.getenv("DD_AI_GUARD_ENABLED", "").lower() not in ("1", "true"):
+        return None
+    if not (os.getenv("DD_API_KEY") and os.getenv("DD_APP_KEY")):
+        return None
+    try:
+        try:
+            from ddtrace.aiguard import new_ai_guard_client
+        except ImportError:
+            from ddtrace.appsec.ai_guard import new_ai_guard_client
+        return new_ai_guard_client()
+    except Exception as exc:
+        print(f"[storefront] AI Guard unavailable, using the local prompt policy: {exc}", flush=True)
+        return None
 
 
 setup_tracing()
@@ -112,23 +221,22 @@ setup_tracing()
 app = FastAPI(title="KnitWell Storefront")
 
 
+def _tag_brand(brand) -> None:
+    """Set `brand` on the request's service entry span (a real span tag)."""
+    if _tracer is None or brand not in BRANDS:
+        return
+    root = _tracer.current_root_span()
+    if root is not None:
+        root.set_tag("brand", brand)
+
+
 @app.middleware("http")
-async def trace_api(request: Request, call_next):
-    """One SERVER span per API call, continuing the RUM browser's trace."""
-    path = request.url.path
-    if path not in TRACED_PATHS:
-        return await call_next(request)
-    with _tracer.start_as_current_span(
-        f"{request.method} {path}",
-        context=_propagator.extract(dict(request.headers)),
-        kind=SpanKind.SERVER,
-        attributes={"http.request.method": request.method, "url.path": path, "http.route": path},
-    ) as span:
-        response = await call_next(request)
-        span.set_attribute("http.response.status_code", response.status_code)
-        if response.status_code >= 500:
-            span.set_status(Status(StatusCode.ERROR))
-        return response
+async def tag_brand(request: Request, call_next):
+    """Brand from the URL (/<brand>/...), the ?brand= query, or the page the
+    API call came from (Referer); handlers with a JSON body re-tag from it."""
+    _tag_brand(_brand_from_path(request.url.path) or request.query_params.get("brand")
+               or _brand_from_path(urlparse(request.headers.get("referer", "")).path))
+    return await call_next(request)
 
 
 def _state(name: str) -> dict:
@@ -136,6 +244,20 @@ def _state(name: str) -> dict:
         return json.loads((STATE_DIR / name).read_text())
     except (OSError, ValueError):
         return {}
+
+
+def _track_payment(ok: bool, **metadata) -> None:
+    """AAP business-logic event (payment.success / payment.failure) on the
+    request's service entry span, keyed to the client IP by ddtrace."""
+    if _tracer is None:
+        return
+    try:
+        from ddtrace.appsec.track_user_sdk import track_custom_event
+
+        track_custom_event("payment.success" if ok else "payment.failure",
+                           {"status": "success" if ok else "failed", **metadata})
+    except Exception:
+        pass
 
 
 @app.get("/healthz")
@@ -150,7 +272,7 @@ def config_js() -> Response:
         "clientToken": os.getenv("DD_CLIENT_TOKEN", ""),
         "site": _SITE,
         "cdnRegion": _CDN_REGION,
-        "service": os.getenv("DD_SERVICE", "knitwell-storefront"),
+        "service": os.getenv("DD_RUM_SERVICE", "knitwell-storefront"),
         "env": os.getenv("DD_ENV", "demo"),
         "version": os.getenv("DD_VERSION", "2026.12.0"),
     }) + ";"
@@ -167,18 +289,11 @@ def ff_js() -> FileResponse:
 def recs(brand: str, sku: str) -> dict:
     s = _state("retail-recs.json")
     oos_share = float(s.get("rec_out_of_stock_share", 0.03)) if brand == s.get("brand") else 0.03
-    with _tracer.start_as_current_span(
-        "product-recommender.generate",
-        kind=SpanKind.CLIENT,
-        attributes={
-            "peer.service": "product-recommendation-service",
-            "brand": brand,
-            "product.sku": sku,
-        },
-    ) as span:
+    with _span("product-recommender.generate", "product-recommendation-service",
+               brand=brand, **{"product.sku": sku}) as span:
         time.sleep(random.uniform(0.15, 0.4))
         items = [{"slot": i, "in_stock": random.random() >= oos_share} for i in range(4)]
-        span.set_attribute("recs.out_of_stock", sum(1 for i in items if not i["in_stock"]))
+        span.set_metric("recs.out_of_stock", sum(1 for i in items if not i["in_stock"]))
     return {"brand": brand, "anchor": sku, "model": "product-recommender", "items": items}
 
 
@@ -186,6 +301,14 @@ def recs(brand: str, sku: str) -> dict:
 async def checkout(request: Request) -> JSONResponse:
     body = await request.json()
     brand, method = body.get("brand", ""), body.get("method", "standard")
+    _tag_brand(brand)
+    card = body.get("card") if isinstance(body.get("card"), dict) else None
+    try:
+        total = round(float(body.get("total") or 0), 2)
+    except (TypeError, ValueError):
+        total = 0.0
+    if card:
+        return await _authorize_card(brand, card, total)
     s = _state("retail-checkout.json")
     fail_rate = BASELINE_FAIL_RATE
     latency = random.uniform(0.35, 0.8)
@@ -195,33 +318,147 @@ async def checkout(request: Request) -> JSONResponse:
         latency += 2.2 * degraded
     # Never time.sleep() here: this handler runs on the event loop, so a blocking
     # sleep stalls every request (pages, /_demo) while express pay is degraded.
-    with _tracer.start_as_current_span(
-        "payment-orchestrator.authorize",
-        kind=SpanKind.CLIENT,
-        attributes={
-            "peer.service": "payment-orchestrator",
-            "brand": brand,
-            "checkout.method": method,
-        },
-    ) as span:
+    with _span("payment-orchestrator.authorize", "payment-orchestrator",
+               brand=brand, **{"checkout.method": method}) as span:
         await asyncio.sleep(latency)
         failed = random.random() < fail_rate
         if failed and method == "express":
             try:
                 raise ExpressPayAuthorizationError("payment-orchestrator: authorization timed out")
-            except ExpressPayAuthorizationError as exc:
-                span.record_exception(exc)
-                span.set_status(Status(StatusCode.ERROR, str(exc)))
+            except ExpressPayAuthorizationError:
+                span.set_exc_info(*sys.exc_info())
         elif failed:
-            span.set_attribute("payment.outcome", "declined")
+            span.set_tag("payment.outcome", "declined")
     if failed:
+        if method != "express":
+            _track_payment(False, brand=brand, method=method, reason="card_declined")
         return JSONResponse(
             {"ok": False, "error": "ExpressPayAuthorizationError" if method == "express" else "PaymentDeclined",
              "detail": "payment-orchestrator: authorization timed out" if method == "express"
              else "card declined by issuer"},
             status_code=502 if method == "express" else 402,
         )
+    _track_payment(True, brand=brand, method=method)
     return JSONResponse({"ok": True, "order_id": f"KW-{uuid.uuid4().hex[:8].upper()}", "method": method})
+
+
+async def _authorize_card(brand: str, card: dict, total: float) -> JSONResponse:
+    """Guest checkout with a raw card: small authorizations from the card-testing
+    bot land here. The issuer (simulated) declines most stolen-list cards."""
+    bin_ = str(card.get("bin", ""))[:6]
+    with _span("payment-orchestrator.authorize", "payment-orchestrator",
+               brand=brand, **{"checkout.method": "guest_card", "card.bin": bin_}) as span:
+        span.set_metric("payment.amount", total)
+        await asyncio.sleep(random.uniform(0.12, 0.3))
+        rate = CARD_TEST_DECLINE_RATE if bin_ in TESTED_BINS else BASELINE_FAIL_RATE
+        declined = random.random() < rate
+        reason = random.choices([r for r, _ in DECLINE_REASONS], weights=[w for _, w in DECLINE_REASONS])[0]
+        span.set_tag("payment.outcome", "declined" if declined else "approved")
+        if declined:
+            span.set_tag("payment.decline_reason", reason)
+    _track_payment(not declined, brand=brand, method="guest_card", amount=total, card_bin=bin_,
+                   **({"reason": reason} if declined else {}))
+    if declined:
+        return JSONResponse({"ok": False, "error": "PaymentDeclined", "detail": f"card declined by issuer ({reason})"},
+                            status_code=402)
+    return JSONResponse({"ok": True, "order_id": f"KW-{uuid.uuid4().hex[:8].upper()}", "method": "guest_card"})
+
+
+# ---------------------------------------------------------------------------
+# AI shopping assistant (/api/assistant): policy step, retrieval, LLM call.
+# ---------------------------------------------------------------------------
+
+@contextmanager
+def _llm_span(kind: str, **kwargs):
+    if _llmobs is None:
+        yield None
+        return
+    with getattr(_llmobs, kind)(**kwargs) as span:
+        yield span
+
+
+def _annotate(span, **kwargs) -> None:
+    if _llmobs is not None and span is not None:
+        _llmobs.annotate(span=span, **kwargs)
+
+
+def _screen(system: str, message: str) -> dict:
+    """Policy verdict for one prompt: AI Guard when available, else local rules."""
+    if _ai_guard is not None:
+        try:
+            try:
+                from ddtrace.aiguard import Message
+            except ImportError:
+                from ddtrace.appsec.ai_guard import Message
+            # block=False: we enforce the verdict ourselves (refusal + policy span)
+            # instead of AI Guard raising AIGuardAbortError mid-request.
+            result = _ai_guard.evaluate([Message(role="system", content=system),
+                                         Message(role="user", content=message)], {"block": False})
+            action = str(result.get("action", "ALLOW")).upper()
+            return {"allowed": action == "ALLOW", "engine": "datadog-ai-guard", "action": action,
+                    "reasons": list(result.get("tags") or []) or [str(result.get("reason", ""))]}
+        except Exception as exc:
+            print(f"[storefront] AI Guard evaluate failed, using local policy: {exc}", flush=True)
+    allowed, reasons = assistant.local_policy(message)
+    return {"allowed": allowed, "engine": "local-policy (simulated AI Guard)",
+            "action": "ALLOW" if allowed else "DENY", "reasons": reasons}
+
+
+@app.post("/api/assistant")
+async def assistant_chat(request: Request) -> JSONResponse:
+    body = await request.json()
+    brand = str(body.get("brand", ""))
+    message = str(body.get("message", "")).strip()[:2000]
+    product, page = str(body.get("product", "")), str(body.get("page", "home"))
+    if brand not in BRANDS:
+        return JSONResponse({"ok": False, "error": f"unknown brand {brand!r}"}, status_code=400)
+    if not message:
+        return JSONResponse({"ok": False, "error": "empty message"}, status_code=400)
+    _tag_brand(brand)
+    # Sessions and users are per brand: a shopper's LOFT chat and Soma chat are
+    # separate conversations, like separate brand loyalty accounts.
+    shopper = str(body.get("session_id", "") or "anonymous")[:64]
+    session_id = f"{brand}:{shopper}"
+    turn = assistant.answer(brand, message, product)
+    brand_tag = {"brand": brand}
+    # Tag values are normalized (lowercase, no spaces), so keep them slugs.
+    tags = {**brand_tag, "page": page, "user_id": session_id,
+            "user_name": f"{brand}-shopper-{shopper.rsplit('-', 1)[-1][:8]}"}
+    with _llm_span("workflow", name="shopping-assistant", session_id=session_id, ml_app=assistant.ML_APP) as wf:
+        with _llm_span("task", name="prompt-policy-check", ml_app=assistant.ML_APP) as policy:
+            verdict = _screen(turn["system"], message)
+            _annotate(policy, input_data=message, output_data=verdict["action"],
+                      metadata={"engine": verdict["engine"], "reasons": verdict["reasons"]},
+                      tags={**brand_tag, "policy.action": verdict["action"].lower()})
+        if not verdict["allowed"]:
+            refusal = assistant.REFUSAL.format(brand=assistant.BRAND_NAMES.get(brand, "KnitWell"))
+            _annotate(wf, input_data=message, output_data=refusal,
+                      metadata={"blocked": True, "policy_engine": verdict["engine"], "reasons": verdict["reasons"]},
+                      tags={**tags, "intent": "blocked", "blocked": "true"})
+            return JSONResponse({"ok": True, "blocked": True, "answer": refusal, "intent": "blocked",
+                                 "reasons": verdict["reasons"], "policy": verdict["engine"]})
+        with _llm_span("retrieval", name="catalog-search", ml_app=assistant.ML_APP) as ret:
+            await asyncio.sleep(random.uniform(0.05, 0.15))
+            _annotate(ret, input_data=message, output_data=turn["documents"], tags=brand_tag)
+        with _llm_span("llm", name="generate-answer", model_name=turn["model"],
+                       model_provider=turn["provider"], ml_app=assistant.ML_APP) as llm:
+            await asyncio.sleep(random.uniform(0.6, 1.4))
+            _annotate(llm, input_data=[{"role": "system", "content": turn["system"]},
+                                       {"role": "user", "content": message}],
+                      output_data=[{"role": "assistant", "content": turn["answer"]}],
+                      metadata={"temperature": 0.4, "max_tokens": 600},
+                      metrics={"input_tokens": turn["input_tokens"], "output_tokens": turn["output_tokens"],
+                               "total_tokens": turn["input_tokens"] + turn["output_tokens"]},
+                      tags=brand_tag,
+                      prompt={"id": assistant.PROMPT_ID, "version": assistant.PROMPT_VERSION,
+                              "template": assistant.SYSTEM_PROMPT,
+                              "variables": {"brand": assistant.BRAND_NAMES[brand],
+                                            "voice": assistant.BRANDS[brand]["voice"]}})
+        _annotate(wf, input_data=message, output_data=turn["answer"],
+                  metadata={"blocked": False, "policy_engine": verdict["engine"]},
+                  tags={**tags, "intent": turn["intent"], "blocked": "false"})
+    return JSONResponse({"ok": True, "blocked": False, "answer": turn["answer"], "intent": turn["intent"],
+                         "model": turn["model"], "policy": verdict["engine"]})
 
 
 # ---------------------------------------------------------------------------
