@@ -516,6 +516,11 @@ class SimulatorEngine:
                 firmware = device_config.get("firmware", "1.0")
                 count = device_config.get("count", 1)
                 battery_powered = device_config.get("battery_powered", False)
+                # Optional per-type placement override, applied after the
+                # round-robin: `dim: value` pins it, `dim: [a, b]` cycles over
+                # that subset, `dim: null` drops the dimension (e.g. data-center
+                # gear that belongs to no brand).
+                location_override = device_config.get("location") or {}
                 metrics_config = _normalize_metrics_config(
                     device_config.get("metrics", []),
                     env_prefix=self.env_prefix,
@@ -548,6 +553,14 @@ class SimulatorEngine:
                         region, env = env_pairs[i % len(env_pairs)]
                         location["region"] = region
                         location["environment"] = env
+
+                    for dim, value in location_override.items():
+                        if value is None:
+                            location.pop(dim, None)
+                        elif isinstance(value, list):
+                            location[dim] = value[i % len(value)]
+                        else:
+                            location[dim] = value
 
                     if department_pool:
                         location["department"] = random.choice(department_pool)

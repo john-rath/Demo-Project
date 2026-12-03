@@ -99,11 +99,48 @@ Trigger about 10 minutes before you want to walk through the conclusion.
 | **AI Recommendations & Gateway** | Lift vs control, AI revenue, out-of-stock grounding, the model scorecard, and gateway spend and guardrails. |
 | **Security in the AI Era** | Card testing, bots and credential stuffing per brand, edge blocking, payment declines, and AI Guard (prompt injection, PII, policy). |
 | **Data, Delivery & Cloud Cost** | Feed freshness, volume and nulls; DORA-style delivery; flag rollouts; cloud cost per brand. |
+| **Stores & Data Centers** | Store network and in-store endpoints across ~3,000 stores (LTE failover, SD-WAN, Wi-Fi, POS offline mode, PIN pads, handhelds, RFID) beside real NDM devices from the sample stores and both data centers. |
+| Network Device Monitoring | ~95 real NDM devices on native vendor profiles: device pages, interfaces, SD-WAN tunnels, the topology map per store and per DC fabric (see below). |
 | Notebooks | **LOFT Web Checkout Regression RCA** (flag → checkout → revenue) and **Talbots AI Recs Regression RCA** (data → AI → revenue). |
 | RUM → **KnitWell Storefront** | Real sessions with Session Replay, the view funnel (home → category → product → cart → checkout → confirmation), `express-pay-v2` feature-flag evaluations, errors and rage clicks. |
 | LLM Observability | Live traces in `ml_app:product-recommender`, plus **Experiments** in project *KnitWell Product Recommender*: 3 models × 2 prompt versions on relevance, inventory grounding, invented SKUs, brand voice and AI Guard refusal. |
 | Bits AI | An investigation starts automatically on each incident's P1 alert (see above): the root cause, its evidence, and the hypothesis tree. |
 | Workflows | Express-pay evidence and notify (the canary guardrail does the rollback), recommender fallback on a stale feed, and card-testing blocking. The "act" steps are no-ops until a connection is bound (see `workflows.yaml`). |
+
+## Store and data-center network (Network Device Monitoring)
+
+On by default for the retail vertical (`retail-network` compose profile;
+`DD_DEMO_RETAIL_NETWORK=false` turns it off). `retail-netsim` runs snmpsim with
+one generated walk per device, each on its own IP, and `datadog-agent-netsim`
+polls them, so devices show in **Network Device Monitoring** with the agent's
+native profile, real interfaces, and LLDP neighbors for the topology map.
+
+| Where | Devices (Datadog profile) |
+|---|---|
+| One sample store per brand (8) | FortiGate 60F SD-WAN edge + PCI segmentation (`fortinet-fortigate`, tunnels to both DC hubs), FortiSwitch 124F-FPOE (`fortinet-fortiswitch`, ports for POS lanes, PIN pads, APs, NVR, printer), 2x Aruba AP-515 (`aruba-access-point`), Cradlepoint CBR450 LTE failover (`cradlepoint`), APC Smart-UPS 1500 (`apc_ups`), Zebra ZD621 label printer for BOPIS (`zebra-printer`) |
+| DC1, Fort Myers campus (primary, `region:east`) | 2x ASR 1001-X (DIA, DCI to DC2, AWS Direct Connect, BGP), 2x PA-5220 (perimeter + PCI CDE zone, GlobalProtect), 2x FortiGate 1800F SD-WAN hubs (internet and LTE overlays), Nexus 9508 spines + 4x Nexus 9396PX leaves, 2x F5 i5800 (Xstore Office, OMS, RMS, EDI, ADFS, Citrix, vendor SFTP), NetApp AFF A400 (SnapMirror to DR), 4x ESXi 8 on PowerEdge R760, Infoblox IB-1425, ClearPass, 2x APC Symmetra PX UPS, 2x APC AP8861 PDUs, Liebert DS CRAC |
+| DC2, Columbus colo (DR, `region:central`) | ASR 1001-X, 2x PA-3220, FortiGate 1800F hub, 2x Nexus 9396PX collapsed core, F5 i5800 (standby), NetApp AFF A250 (SnapMirror target), 2x ESXi, Infoblox IB-1415, 2x APC PDUs |
+
+The vendors are an assumption (KWG's POS and network stack is still a discovery
+question). Change them in `docker/retail_network/roster.py`, then regenerate the
+agent config with `python walkgen.py agent-conf > ../datadog/retail-network/snmp.yaml`
+from that folder (`tests/test_retail_network_sim.py` fails if you forget). The
+walks are generated at image build time against the profiles inside the agent
+image, so every OID a profile polls has a value; curated values (identity,
+interfaces, CPU and memory, tunnels, BGP peers, F5 virtual servers, NetApp
+volumes, UPS and PDU readings) sit in the roster. Traffic follows each store's
+local afternoon peak.
+
+Device tags: `brand` (stores), `region`, `category:store_network` or
+`category:corp_datacenter` (the same values as the simulator's fleet
+aggregates), `team`, `device_hostname`. On agent 7.80 the device identity tags
+(`snmp_device`, `snmp_profile` and so on) reach Datadog through backend
+enrichment, not on the metric itself, so dashboards and monitors filter on the
+tags above.
+
+Limits: the walks are static apart from counters and gauges drifting on a
+diurnal curve, so no incident plays out in NDM yet. NetFlow, SNMP traps and
+device config (NCM) are not simulated.
 
 ## Live incidents (three, disjoint by brand, namespace, domain and time)
 

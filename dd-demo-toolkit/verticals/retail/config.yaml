@@ -118,15 +118,17 @@ device_categories:
       - {name: retail.checkout.aov_usd, type: gauge, unit: USD, range: [72, 130], drift: 1.5}
 
   # Store POS — one cluster node per brand × region (aggregate of that region's
-  # stores for the brand). POS vendor is unconfirmed (discovery question), so the
-  # manufacturer stays generic.
+  # stores for the brand). Assumed stack, common in specialty apparel (confirm in
+  # discovery): Oracle Xstore POS on Toshiba TCx lanes, Verifone P2PE PIN pads,
+  # Zebra handhelds for mobile POS and RFID. The same stack is in the NDM
+  # simulation (docker/retail_network/roster.py), so keep the two in step.
   store_pos:
     ip_base: '10.71'
     devices:
     - type: pos_store_cluster
-      manufacturer: Store POS
-      model: Regional Store Cluster
-      firmware: "2026.3"
+      manufacturer: Oracle
+      model: Xstore POS (regional store aggregate)
+      firmware: "23.0.2"
       count: 24
       service: pos-store-gateway
       metrics:
@@ -135,6 +137,144 @@ device_categories:
       - {name: retail.pos.terminal_uptime_pct, type: gauge, unit: "%", range: [97.5, 100.0], drift: 0.15}
       - {name: retail.pos.store_sync_lag_sec, type: gauge, unit: s, range: [5, 70], drift: 4.0}
       - {name: retail.pos.bopis_ready_on_time_pct, type: gauge, unit: "%", range: [88, 99], drift: 0.6}
+
+  # In-store endpoints across the whole ~3,000-store estate, one node per
+  # brand × region (same aggregation as pos_store_cluster). Percentages, not
+  # device counts, so nothing emits fractional terminals. Per-device detail for
+  # the network gear lives in NDM (snmp.*), from the retail-network profile.
+  store_endpoints:
+    ip_base: '10.79'
+    devices:
+    - type: pos_lane
+      manufacturer: Toshiba
+      model: TCx 810 (Oracle Xstore 23.0)
+      firmware: "23.0.2"
+      count: 24
+      service: pos-store-gateway
+      metrics:
+      - {name: retail.pos_lane.lanes_online_pct, type: gauge, unit: "%", range: [98.6, 100.0], drift: 0.08}
+      # Lanes running store-and-forward (offline auth) because Xcenter or the WAN is unreachable.
+      - {name: retail.pos_lane.offline_mode_pct, type: gauge, unit: "%", range: [0, 1.5], drift: 0.06}
+      - {name: retail.pos_lane.avg_transaction_sec, type: gauge, unit: s, range: [38, 72], drift: 1.5}
+    - type: payment_terminal
+      manufacturer: Verifone
+      model: M450 (P2PE)
+      firmware: "VOS3 1.12"
+      count: 24
+      service: payment-orchestrator
+      metrics:
+      - {name: retail.payment_terminal.online_pct, type: gauge, unit: "%", range: [98.8, 100.0], drift: 0.06}
+      - {name: retail.payment_terminal.contactless_share_pct, type: gauge, unit: "%", range: [52, 68], drift: 0.5}
+      - {name: retail.payment_terminal.emv_fallback_pct, type: gauge, unit: "%", range: [0.1, 1.2], drift: 0.05}
+    - type: mobile_pos
+      manufacturer: Zebra
+      model: TC53e (Xstore Mobile)
+      firmware: "Android 14"
+      count: 24
+      metrics:
+      - {name: retail.mobile_pos.devices_online_pct, type: gauge, unit: "%", range: [92, 99.5], drift: 0.3}
+      - {name: retail.mobile_pos.battery_low_pct, type: gauge, unit: "%", range: [2, 14], drift: 0.6}
+    - type: rfid_reader
+      manufacturer: Zebra
+      model: RFD40 sled + FX9600 portal
+      firmware: "3.1.0"
+      count: 24
+      metrics:
+      # Item-level RFID in apparel lands at 95-99% inventory accuracy.
+      - {name: retail.rfid.inventory_accuracy_pct, type: gauge, unit: "%", range: [95.5, 99.2], drift: 0.1}
+      - {name: retail.rfid.cycle_count_completion_pct, type: gauge, unit: "%", range: [72, 100], drift: 1.2}
+
+  # Store network across the estate (aggregates); NDM shows one sample store per brand.
+  store_network:
+    ip_base: '10.80'
+    devices:
+    - type: store_sdwan_edge
+      manufacturer: Fortinet
+      model: FortiGate 60F
+      firmware: "7.4.4"
+      count: 24
+      metrics:
+      - {name: retail.store_network.stores_online_pct, type: gauge, unit: "%", range: [98.8, 100.0], drift: 0.06}
+      # Stores whose primary broadband is down and are running on the Cradlepoint LTE path.
+      - {name: retail.store_network.stores_on_lte_backup_pct, type: gauge, unit: "%", range: [0.2, 2.5], drift: 0.12}
+      - {name: retail.store_network.sdwan_tunnels_up_pct, type: gauge, unit: "%", range: [98.5, 100.0], drift: 0.08}
+      - {name: retail.store_network.wan_latency_ms, type: gauge, unit: ms, range: [18, 70], drift: 2.0}
+      - {name: retail.store_network.wan_jitter_ms, type: gauge, unit: ms, range: [1, 12], drift: 0.5}
+      - {name: retail.store_network.wan_packet_loss_pct, type: gauge, unit: "%", range: [0, 1.2], drift: 0.05}
+      - {name: retail.store_network.wan_utilization_pct, type: gauge, unit: "%", range: [4, 42], drift: 1.5}
+    - type: store_wifi
+      manufacturer: Aruba
+      model: AP-515
+      firmware: "8.10.0.12"
+      count: 24
+      metrics:
+      - {name: retail.store_wifi.aps_online_pct, type: gauge, unit: "%", range: [98.5, 100.0], drift: 0.08}
+      - {name: retail.store_wifi.clients_per_store, type: gauge, unit: "1", range: [8, 60], drift: 2.0}
+      - {name: retail.store_wifi.channel_utilization_pct, type: gauge, unit: "%", range: [8, 45], drift: 1.5}
+      - {name: retail.store_wifi.auth_failures_total, type: counter, unit: "1", range: [0, 4], drift: 0}
+
+  # Corporate data centers: Fort Myers campus DC1 (region east) and the Columbus
+  # DR colo DC2 (region central). No brand: `location` pins region and drops the
+  # brand dimension (engine: per-type location override). The network, power and
+  # storage gear in both DCs is in NDM; these are the platforms NDM can't see.
+  corp_datacenter:
+    ip_base: '10.81'
+    devices:
+    - type: vsphere_cluster
+      manufacturer: VMware
+      model: vSphere 8.0 U3 (Dell PowerEdge R760)
+      firmware: "8.0.3"
+      count: 1
+      location: {brand: null, region: east}
+      metrics:
+      - {name: retail.dc.cluster_cpu_pct, type: gauge, unit: "%", range: [32, 68], drift: 1.5}
+      - {name: retail.dc.cluster_mem_pct, type: gauge, unit: "%", range: [58, 79], drift: 0.6}
+      - {name: retail.dc.datastore_used_pct, type: gauge, unit: "%", range: [62, 80], drift: 0.1}
+      - {name: retail.dc.ha_failover_capacity_pct, type: gauge, unit: "%", range: [26, 38], drift: 0.4}
+    - type: vsphere_cluster
+      manufacturer: VMware
+      model: vSphere 8.0 U3 (DR, Dell PowerEdge R760)
+      firmware: "8.0.3"
+      count: 1
+      location: {brand: null, region: central}
+      metrics:
+      - {name: retail.dc.cluster_cpu_pct, type: gauge, unit: "%", range: [8, 22], drift: 0.8}
+      - {name: retail.dc.cluster_mem_pct, type: gauge, unit: "%", range: [34, 48], drift: 0.4}
+      - {name: retail.dc.datastore_used_pct, type: gauge, unit: "%", range: [55, 70], drift: 0.1}
+      - {name: retail.dc.ha_failover_capacity_pct, type: gauge, unit: "%", range: [50, 60], drift: 0.3}
+    # Xstore Office (Xcenter + Xadmin): every lane's transactions trickle here.
+    - type: xstore_office
+      manufacturer: Oracle
+      model: Xstore Office 23.0 (Xcenter)
+      firmware: "23.0.2"
+      count: 1
+      location: {brand: null, region: east}
+      service: pos-store-gateway
+      metrics:
+      - {name: retail.dc.xcenter_stores_reporting_pct, type: gauge, unit: "%", range: [98.5, 100.0], drift: 0.06}
+      - {name: retail.dc.xcenter_trickle_latency_sec, type: gauge, unit: s, range: [2, 30], drift: 1.0}
+      - {name: retail.dc.xcenter_poll_backlog, type: gauge, unit: "1", range: [0, 1500], drift: 30.0}
+    - type: backup_platform
+      manufacturer: Veeam
+      model: Backup & Replication 12
+      firmware: "12.2"
+      count: 2
+      location: {brand: null, region: [east, central]}
+      metrics:
+      - {name: retail.dc.backup_job_success_pct, type: gauge, unit: "%", range: [96.5, 100.0], drift: 0.2}
+      - {name: retail.dc.last_good_backup_age_hours, type: gauge, unit: h, range: [2, 26], drift: 0.8}
+      - {name: retail.dc.snapmirror_rpo_compliance_pct, type: gauge, unit: "%", range: [97, 100], drift: 0.15}
+    # DCIM roll-up for the owned DC1 (DC2's power and cooling belong to the colo).
+    - type: dc_facility
+      manufacturer: Vertiv
+      model: Environet DCIM
+      firmware: "6.1"
+      count: 1
+      location: {brand: null, region: east}
+      metrics:
+      - {name: retail.dc.pue, type: gauge, unit: "1", range: [1.42, 1.62], drift: 0.01}
+      - {name: retail.dc.it_load_kw, type: gauge, unit: kW, range: [176, 236], drift: 2.0}
+      - {name: retail.dc.cold_aisle_temp_c, type: gauge, unit: C, range: [19.5, 25.0], drift: 0.15}
 
   # Order management + inventory availability, one node per brand.
   commerce_platform:

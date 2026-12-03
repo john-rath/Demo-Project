@@ -66,8 +66,15 @@ _RETAIL_SF := $(shell grep '^DD_DEMO_RETAIL_STOREFRONT=' .env 2>/dev/null | cut 
 # the retail vertical gets genuine RUM sessions alongside the simulator.
 _RETAIL_SF_PROFILE := $(if $(filter true,$(_RETAIL_SF)),--profile retail-storefront,)
 
+# Activate the `retail-network` profile whenever DD_DEMO_VERTICAL=retail, unless
+# DD_DEMO_RETAIL_NETWORK=false. Adds the simulated store + data-center network
+# (snmpsim + a Datadog Agent polling it into Network Device Monitoring).
+_VERTICAL := $(shell grep '^DD_DEMO_VERTICAL=' .env 2>/dev/null | cut -d= -f2 | tr -d ' \r')
+_RETAIL_NET := $(shell grep '^DD_DEMO_RETAIL_NETWORK=' .env 2>/dev/null | cut -d= -f2 | tr -d ' \r')
+_RETAIL_NET_PROFILE := $(if $(filter retail,$(_VERTICAL)),$(if $(filter false,$(_RETAIL_NET)),,--profile retail-network),)
+
 # Combined profile flags for the default lifecycle targets.
-_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE)
+_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE)
 
 .PHONY: help check-op migrate-secrets \
         build rebuild up up-d down logs ps \

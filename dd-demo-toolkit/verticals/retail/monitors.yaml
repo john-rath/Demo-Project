@@ -192,3 +192,59 @@ monitors:
       - "incident_domain:fraud-security"
       - "signal_chain:3-symptom"
     priority: 2
+
+  # ===== Store network + data centers =====
+  # Two sources: retail.* aggregates for the whole store estate, and snmp.* from
+  # Network Device Monitoring (retail-network profile: one sample store per brand
+  # plus DC1/DC2). The snmp.* monitors only evaluate while that profile runs, and
+  # go quiet (no data, no alert) when it is off.
+  - name: "[Retail] Stores Failing Over to LTE"
+    type: "query alert"
+    query: "avg(last_15m):avg:retail.store_network.stores_on_lte_backup_pct{device_type:store_sdwan_edge} by {brand,region} > 4"
+    message: "📶 More than 4% of {{brand.name}} stores in {{region.name}} are on Cradlepoint LTE failover (normal is under 2.5%). Usually a regional ISP outage: check the broadband carrier for that region, then watch POS offline mode and payment authorization latency."
+    tags:
+      - "service:pos-store-gateway"
+      - "team:network-engineering"
+      - "incident_domain:store-network"
+    priority: 3
+
+  - name: "[Retail] POS Lanes in Offline Mode"
+    type: "query alert"
+    query: "avg(last_10m):avg:retail.pos_lane.offline_mode_pct{device_type:pos_lane} by {brand,region} > 3"
+    message: "🧾 Over 3% of {{brand.name}} POS lanes in {{region.name}} are running store-and-forward (offline authorization). Sales still ring, but card risk and end-of-day settlement backlog grow. Check SD-WAN tunnels to the DC1 hub and Xstore Office (Xcenter)."
+    tags:
+      - "service:pos-store-gateway"
+      - "team:pos-engineering"
+      - "incident_domain:store-network"
+    priority: 2
+
+  - name: "[Retail] Store SD-WAN Tunnel to DC1 Hub Down"
+    type: "query alert"
+    query: "max(last_10m):max:snmp.fgVpnTunEntStatus{category:store_network,vpn_tunnel:hub1-inet} by {device_hostname} < 2"
+    message: "🔌 {{device_hostname.name}}: the primary SD-WAN overlay (HUB1-INET) to the Fort Myers hub has been down for 10 minutes. POS and back-office traffic should have moved to HUB1-LTE. Open the device in Network Device Monitoring for its WAN interfaces and the store topology."
+    tags:
+      - "service:pos-store-gateway"
+      - "team:network-engineering"
+      - "incident_domain:store-network"
+    priority: 3
+
+  - name: "[Retail] Data Center Network Device Unreachable"
+    type: "query alert"
+    query: "max(last_5m):max:snmp.device.reachable{category:corp_datacenter} by {device_hostname} < 1"
+    message: "🏢 {{device_hostname.name}} has stopped answering SNMP. Check its HA peer and the fabric links around it in the Network Device Monitoring topology map before paging the data-center team."
+    tags:
+      - "service:pos-store-gateway"
+      - "team:infrastructure"
+      - "incident_domain:dc-infrastructure"
+    priority: 2
+
+  - name: "[Retail] SnapMirror Lag to DR Above 1h RPO"
+    type: "query alert"
+    # snapmirrorLag is TimeTicks (1/100 s): 360000 = 60 minutes.
+    query: "max(last_15m):max:snmp.snapmirrorLag{category:corp_datacenter} by {index} > 360000"
+    message: "💾 A SnapMirror relationship from ftm-dc1-aff01 to the Columbus DR array is more than an hour behind (Xcenter DB, Oracle RMS or the VMware datastore). Check the DCI circuit utilization on the ASR routers and the NetApp replication schedule."
+    tags:
+      - "service:pos-store-gateway"
+      - "team:infrastructure"
+      - "incident_domain:dc-infrastructure"
+    priority: 3

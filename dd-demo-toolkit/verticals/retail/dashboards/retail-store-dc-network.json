@@ -1,0 +1,1395 @@
+{
+  "title": "Retail: Stores & Data Centers (Network + Infrastructure)",
+  "description": "[dd-demo-toolkit:retail] Store network and in-store endpoints across ~3,000 stores (retail.* aggregates) beside real Network Device Monitoring devices (snmp.*): one sample store per brand, the Fort Myers primary DC and the Columbus DR colo. Needs the retail-network compose profile (on by default for the retail vertical).",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "region",
+      "prefix": "region",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🏬 Stores & Data Centers: the network under every register\nEstate-wide health for ~3,000 stores (SD-WAN, Wi-Fi, POS lanes, PIN pads, handhelds, RFID) next to the real devices in **Network Device Monitoring**: one sample store per brand plus the Fort Myers primary data center (DC1) and the Columbus DR colo (DC2). Open NDM for device pages, interfaces and the topology map. Filter by brand/region; data-center widgets follow region only.",
+        "background_color": "vivid_blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 12,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Stores online %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_network.stores_online_pct{$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Stores on LTE failover %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_network.stores_on_lte_backup_pct{$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 2,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "POS lanes online %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.pos_lane.lanes_online_pct{$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "PIN pads online %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.payment_terminal.online_pct{$brand,$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Xcenter stores reporting %",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.dc.xcenter_stores_reporting_pct{$region}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "NDM devices reachable",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "max:snmp.device.reachable{vertical:retail,$region} by {device_hostname}",
+                "aggregator": "last"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "count_nonzero(q)"
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 0
+      },
+      "layout": {
+        "x": 10,
+        "y": 2,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 📡 Store network across the estate (all ~3,000 stores)",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Stores on LTE failover % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_network.stores_on_lte_backup_pct{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "on LTE %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 5,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "SD-WAN latency (ms) by region",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_network.wan_latency_ms{$brand,$region} by {region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "j",
+                "query": "avg:retail.store_network.wan_jitter_ms{$brand,$region} by {region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "latency ms"
+              },
+              {
+                "formula": "j",
+                "alias": "jitter ms"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 5,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "SD-WAN tunnels up % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_network.sdwan_tunnels_up_pct{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "tunnels up %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 5,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Wi-Fi clients per store by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_wifi.clients_per_store{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "clients"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 8,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Wi-Fi channel utilization % by region",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.store_wifi.channel_utilization_pct{$brand,$region} by {region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "utilization %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 8,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "802.1X auth failures (associates' devices)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:retail.store_wifi.auth_failures_total{$brand,$region} by {brand}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "failures"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 8,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🧾 POS lanes, PIN pads, handhelds, RFID",
+        "background_color": "white",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 11,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "POS lanes in offline (store-and-forward) mode %",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.pos_lane.offline_mode_pct{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "offline %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 12,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Avg POS transaction time (s) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.pos_lane.avg_transaction_sec{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "seconds"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 12,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Contactless share of card payments %",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.payment_terminal.contactless_share_pct{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "contactless %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 12,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "EMV fallback % (chip read failures)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.payment_terminal.emv_fallback_pct{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "fallback %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 15,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Zebra handhelds online % / battery low %",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "avg:retail.mobile_pos.devices_online_pct{$brand,$region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "avg:retail.mobile_pos.battery_low_pct{$brand,$region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "o",
+                "alias": "online %"
+              },
+              {
+                "formula": "b",
+                "alias": "battery low %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 15,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "RFID inventory accuracy % by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.rfid.inventory_accuracy_pct{$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "accuracy %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 15,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🔌 Sample stores in NDM (FortiGate 60F, FortiSwitch, Aruba AP-515, Cradlepoint LTE, APC UPS, Zebra printer)",
+        "background_color": "white",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 18,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Store WAN1 (broadband) utilization % by device",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:snmp.ifBandwidthInUsage.rate{category:store_network,interface:wan1,$brand,$region} by {device_hostname}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "inbound %",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "SD-WAN overlay to DC1 hub (Mbps) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "sum:snmp.fgVpnTunEntInOctets{category:store_network,vpn_tunnel:hub1-inet,$brand,$region} by {brand}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:snmp.fgVpnTunEntOutOctets{category:store_network,vpn_tunnel:hub1-inet,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "i * 8 / 1000000",
+                "alias": "from hub Mbps"
+              },
+              {
+                "formula": "o * 8 / 1000000",
+                "alias": "to hub Mbps"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Store firewall CPU % (FortiGate 60F)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:snmp.fgSysCpuUsage{category:store_network,$brand,$region} by {device_hostname}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "cpu %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 19,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "LTE failover signal RSRP (dBm)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:snmp.cradlepoint.mdmRSRP{$brand,$region} by {device_hostname}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "RSRP dBm"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = -110",
+            "display_type": "warning dashed",
+            "label": "weak"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 22,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Access point 5 GHz radio throughput (Mbps)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:snmp.ifHCOutOctets.rate{category:store_network,interface:wifi0,$brand,$region} by {device_hostname}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q * 8 / 1000000",
+                "alias": "Mbps to clients",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 22,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Store network-rack UPS load % / runtime (min)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "l",
+                "query": "avg:snmp.upsAdvOutputLoad{category:store_network,$brand,$region} by {brand}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "r",
+                "query": "avg:snmp.upsAdvBatteryRunTimeRemaining{category:store_network,$brand,$region} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "l",
+                "alias": "load %"
+              },
+              {
+                "formula": "r / 6000",
+                "alias": "runtime min"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 22,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "### 🏢 Data centers: DC1 Fort Myers (primary, region east) and DC2 Columbus (DR colo, region central)",
+        "background_color": "yellow",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 0,
+        "y": 25,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Internet edge throughput (Gbps) by router",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "sum:snmp.ifHCInOctets.rate{category:corp_datacenter,interface:tengigabitethernet0/0/0,$region} by {device_hostname}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "o",
+                "query": "sum:snmp.ifHCOutOctets.rate{category:corp_datacenter,interface:tengigabitethernet0/0/0,$region} by {device_hostname}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "i * 8 / 1000000000",
+                "alias": "in Gbps"
+              },
+              {
+                "formula": "o * 8 / 1000000000",
+                "alias": "out Gbps"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 26,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Palo Alto sessions + GlobalProtect users",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "avg:snmp.panSessionActive{category:corp_datacenter,$region} by {device_hostname}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "g",
+                "query": "avg:snmp.panGPGWUtilizationActiveTunnels{category:corp_datacenter,$region} by {device_hostname}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "active sessions"
+              },
+              {
+                "formula": "g",
+                "alias": "GlobalProtect users"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 26,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "SD-WAN hub: busiest store tunnels (Mbps)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:snmp.fgVpnTunEntInOctets{category:corp_datacenter,$region} by {vpn_tunnel}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q * 8 / 1000000",
+                "alias": "Mbps from store",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 26,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "F5 current connections by virtual server",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:snmp.ltmVirtualServStatClientCurConns{category:corp_datacenter,$region} by {server}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "connections",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 29,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Nexus leaf-to-spine uplink utilization %",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:snmp.ifBandwidthOutUsage.rate{category:corp_datacenter,interface:ethernet2/1,$region} by {device_hostname}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "uplink %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 29,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "NetApp SnapMirror lag to DR (min)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "max:snmp.snapmirrorLag{category:corp_datacenter,$region} by {index}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q / 6000",
+                "alias": "lag min"
+              }
+            ],
+            "display_type": "line"
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 60",
+            "display_type": "warning dashed",
+            "label": "RPO"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 29,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "vSphere cluster CPU % / memory % by DC",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:retail.dc.cluster_cpu_pct{$region} by {region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "m",
+                "query": "avg:retail.dc.cluster_mem_pct{$region} by {region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "cpu %"
+              },
+              {
+                "formula": "m",
+                "alias": "memory %"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 32,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Backup job success % / last good backup (h)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "avg:retail.dc.backup_job_success_pct{$region} by {region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "max:retail.dc.last_good_backup_age_hours{$region} by {region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "success %"
+              },
+              {
+                "formula": "a",
+                "alias": "hours since last good"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 32,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Xstore Office (Xcenter) trickle latency (s)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:retail.dc.xcenter_trickle_latency_sec{$region}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "avg:retail.dc.xcenter_poll_backlog{$region}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "trickle latency s"
+              },
+              {
+                "formula": "b",
+                "alias": "poll backlog"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 32,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "DC1 UPS load % (NDM) and PUE x10 (DCIM)",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "u",
+                "query": "avg:snmp.upsAdvOutputLoad{category:corp_datacenter} by {device_hostname}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "p",
+                "query": "avg:retail.dc.pue{region:east}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "u",
+                "alias": "UPS load %"
+              },
+              {
+                "formula": "p * 10",
+                "alias": "PUE x10"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 35,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "DC1 CRAC air temps (C) + cold aisle",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "c",
+                "query": "avg:snmp.lgpEnvTemperatureMeasurementDegC{category:corp_datacenter}"
+              },
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:retail.dc.cold_aisle_temp_c{region:east}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "c",
+                "alias": "CRAC sensors C"
+              },
+              {
+                "formula": "a",
+                "alias": "cold aisle C"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 35,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Rack PDU load (A) by feed",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "avg:snmp.powernet.rPDULoadStatusLoad{category:corp_datacenter,$region} by {device_hostname}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q / 10",
+                "alias": "amps"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 35,
+        "width": 4,
+        "height": 3
+      }
+    }
+  ]
+}

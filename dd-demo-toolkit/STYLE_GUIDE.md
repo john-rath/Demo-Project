@@ -399,6 +399,26 @@ Don't rely on the tag-filtered metric listing (`/api/v2/metrics?filter[tags]=`),
 which lagged by more than 10 minutes when this was verified.
 Regression tests: `tests/test_simulator_apm_spans.py`.
 
+### 1.14 NDM (`snmp.*`) metrics: use `.rate` for throughput, filter on instance tags
+
+The `retail-network` profile puts real devices in Network Device Monitoring
+(`docker/retail_network`). Two traps when querying them:
+
+1. Profiles mark interface octets/packets `monotonic_count_and_rate`, so the
+   agent emits BOTH `snmp.ifHCInOctets` (count per check run) and
+   `snmp.ifHCInOctets.rate` (bytes/s). Throughput widgets use `.rate`.
+   Columns with no `metric_type` (e.g. `snmp.fgVpnTunEntInOctets`) are already
+   rates under the bare name.
+2. Since agent 7.80 the device identity tags (`snmp_device`, `snmp_profile`,
+   `device_vendor`, ...) are not on the metric; the agent sends
+   `dd.internal.resource:ndm_device:...` and Datadog enriches it. Filter and
+   split on the tags set per instance in the agent config (`brand`, `region`,
+   `category`, `team`, `device_hostname`). To pick out one device role, use a
+   vendor metric only that role emits (`snmp.fgSysCpuUsage` = FortiGates).
+
+TimeTicks values (`snapmirrorLag`, `upsAdvBatteryRunTimeRemaining`) arrive raw
+in 1/100 s: divide by 6000 for minutes.
+
 ---
 
 ## 2. Tag standards (strict)
