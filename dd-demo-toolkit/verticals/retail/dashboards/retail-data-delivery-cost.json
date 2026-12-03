@@ -744,6 +744,165 @@
         "width": 4,
         "height": 3
       }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "background_color": "blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true,
+        "content": "### 🗄️ Warehouse: the real knitwell Postgres tables, one schema per brand ([lineage](/data-obs/lineage), [jobs](/data-jobs), [catalog](/datasets/catalog?integration=postgres))"
+      },
+      "layout": {
+        "x": 0,
+        "y": 22,
+        "width": 12,
+        "height": 1
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Inventory staleness (min) by brand, in the warehouse",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "s",
+                "query": "max:retail.warehouse.inventory_staleness_min{$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "s",
+                "alias": "minutes since last load"
+              }
+            ]
+          }
+        ],
+        "markers": [
+          {
+            "value": "y = 5",
+            "display_type": "error dashed",
+            "label": "monitor"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 23,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Recommender snapshot age (min) by brand",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "max:retail.warehouse.rec_snapshot_age_min{$brand} by {brand}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "alias": "rec_candidates snapshot age"
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 23,
+        "width": 4,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Talbots inventory staleness (min)",
+        "autoscale": true,
+        "precision": 0,
+        "custom_unit": "min",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "t",
+                "query": "max:retail.warehouse.inventory_staleness_min{brand:talbots}",
+                "aggregator": "last"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "t"
+              }
+            ],
+            "conditional_formats": [
+              {
+                "comparator": ">",
+                "value": 5,
+                "palette": "white_on_red"
+              },
+              {
+                "comparator": ">",
+                "value": 2,
+                "palette": "white_on_yellow"
+              },
+              {
+                "comparator": "<=",
+                "value": 2,
+                "palette": "white_on_green"
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 23,
+        "width": 2,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "manage_status",
+        "title": "Warehouse monitors",
+        "display_format": "countsAndList",
+        "color_preference": "text",
+        "hide_zero_counts": true,
+        "show_last_triggered": false,
+        "sort": "status,asc",
+        "summary_type": "monitors",
+        "query": "tag:\"incident_domain:data-quality\" tag:\"team:dd-demo-retail\""
+      },
+      "layout": {
+        "x": 10,
+        "y": 23,
+        "width": 2,
+        "height": 3
+      }
     }
   ]
 }

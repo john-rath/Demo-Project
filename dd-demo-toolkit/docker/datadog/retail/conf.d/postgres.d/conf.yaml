@@ -1,0 +1,79 @@
+# datadog-agent-retail: the KnitWell warehouse (retail-warehouse, profile
+# retail-dataobs) for Database Monitoring + Data Observability.
+# Data Observability for PostgreSQL needs Agent 7.81.0+, Remote Configuration
+# (org, API key, Agent) and the Preview enabled for the org:
+# https://docs.datadoghq.com/data_observability/quality_monitoring/transactional_databases/postgres/
+init_config:
+
+instances:
+  - host: retail-warehouse
+    port: 5432
+    username: datadog
+    password: datadog
+    dbname: knitwell
+    dbm: true
+    collect_schemas:
+      enabled: true
+    ## Required for Data Observability
+    data_observability:
+      enabled: true
+    query_metrics:
+      enabled: true
+    query_samples:
+      enabled: true
+    query_activity:
+      enabled: true
+    # Per-table rows inserted/updated, live rows, last vacuum, etc. One schema
+    # per brand (the schema is the brand slug with "_" for "-").
+    relations:
+      - relation_regex: .*
+        schemas:
+          - ann_taylor
+          - loft
+          - talbots
+          - chicos
+          - whbm
+          - soma
+          - lane_bryant
+          - haven_well_within
+    # The same staleness the Data Observability monitors check, as metrics for
+    # the dashboard, tagged by brand (on the data, not the host): minutes since
+    # each brand's inventory last loaded, and how old the snapshot behind each
+    # brand's recommendations is.
+    custom_queries:
+      - metric_prefix: retail.warehouse
+        query: >-
+          SELECT 'ann-taylor' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM ann_taylor.inventory_levels
+          UNION ALL SELECT 'loft' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM loft.inventory_levels
+          UNION ALL SELECT 'talbots' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM talbots.inventory_levels
+          UNION ALL SELECT 'chicos' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM chicos.inventory_levels
+          UNION ALL SELECT 'whbm' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM whbm.inventory_levels
+          UNION ALL SELECT 'soma' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM soma.inventory_levels
+          UNION ALL SELECT 'lane-bryant' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM lane_bryant.inventory_levels
+          UNION ALL SELECT 'haven-well-within' AS brand, round(extract(epoch FROM now() - max(updated_at)) / 60)::int AS inventory_staleness_min FROM haven_well_within.inventory_levels
+        columns:
+          - name: brand
+            type: tag
+          - name: inventory_staleness_min
+            type: gauge
+      - metric_prefix: retail.warehouse
+        query: >-
+          SELECT 'ann-taylor' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM ann_taylor.rec_candidates
+          UNION ALL SELECT 'loft' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM loft.rec_candidates
+          UNION ALL SELECT 'talbots' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM talbots.rec_candidates
+          UNION ALL SELECT 'chicos' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM chicos.rec_candidates
+          UNION ALL SELECT 'whbm' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM whbm.rec_candidates
+          UNION ALL SELECT 'soma' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM soma.rec_candidates
+          UNION ALL SELECT 'lane-bryant' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM lane_bryant.rec_candidates
+          UNION ALL SELECT 'haven-well-within' AS brand, max(snapshot_age_min) AS rec_snapshot_age_min FROM haven_well_within.rec_candidates
+        columns:
+          - name: brand
+            type: tag
+          - name: rec_snapshot_age_min
+            type: gauge
+    tags:
+      - service:knitwell-warehouse
+      - env:demo
+      - vertical:retail
+      - team:dd-demo-retail
+      - dd-demo-toolkit:true

@@ -501,7 +501,8 @@ class ProcessSupervisor:
         DD_DEMO_SUB_VERTICAL=payment-processor → dbm;
         DD_DEMO_AGENTIC=true → agentic (agentless LLM-Obs care companion);
         DD_DEMO_RETAIL_STOREFRONT=true → retail-storefront; DD_DEMO_VERTICAL=retail
-        → retail-network unless DD_DEMO_RETAIL_NETWORK=false.
+        → retail-network unless DD_DEMO_RETAIL_NETWORK=false, and retail-dataobs
+        unless DD_DEMO_RETAIL_DATAOBS=false.
         Synthetics auto-activates if a Private Location config file exists at
         .secrets/synthetics-pl-config.json — that's the canonical signal that
         the user has set up a PL in Datadog and wants the worker running
@@ -519,6 +520,7 @@ class ProcessSupervisor:
                     "DD_DEMO_VERTICAL",
                     "DD_DEMO_RETAIL_STOREFRONT",
                     "DD_DEMO_RETAIL_NETWORK",
+                    "DD_DEMO_RETAIL_DATAOBS",
                 ):
                     if s.startswith(key + "="):
                         flags[key] = s.split("=", 1)[1].strip().strip('"').strip("'")
@@ -537,6 +539,9 @@ class ProcessSupervisor:
         if flags.get("DD_DEMO_VERTICAL", "") == "retail" and \
                 flags.get("DD_DEMO_RETAIL_NETWORK", "").lower() != "false":
             profiles.append("retail-network")
+        if flags.get("DD_DEMO_VERTICAL", "") == "retail" and \
+                flags.get("DD_DEMO_RETAIL_DATAOBS", "").lower() != "false":
+            profiles.append("retail-dataobs")
         # Synthetics PL worker: auto-include when the config file is present.
         # The file is gitignored and only exists once the user has created the
         # Private Location in Datadog and saved its JSON config — so its
