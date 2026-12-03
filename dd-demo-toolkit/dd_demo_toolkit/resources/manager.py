@@ -13,6 +13,7 @@ from dd_demo_toolkit.resources.dashboards import DashboardManager
 from dd_demo_toolkit.resources.monitors import MonitorManager
 from dd_demo_toolkit.resources.notebooks import NotebookManager
 from dd_demo_toolkit.resources.slos import SLOManager
+from dd_demo_toolkit.resources.rum_operations import RUMOperationManager
 from dd_demo_toolkit.resources.services import ServiceCatalogManager
 from dd_demo_toolkit.resources.workflows import WorkflowManager
 from dd_demo_toolkit.resources.incidents import IncidentManager
@@ -34,6 +35,7 @@ class ResourceManager:
         "notebooks": NotebookManager,
         "monitors": MonitorManager,
         "slos": SLOManager,
+        "rum_operations": RUMOperationManager,
         "services": ServiceCatalogManager,
         "workflows": WorkflowManager,
         "incidents": IncidentManager,
@@ -54,6 +56,7 @@ class ResourceManager:
         self.monitor_manager = MonitorManager()
         self.notebook_manager = NotebookManager(verticals_dir=verticals_dir)
         self.slo_manager = SLOManager()
+        self.rum_operation_manager = RUMOperationManager()
         self.service_manager = ServiceCatalogManager()
         self.workflow_manager = WorkflowManager()
         self.incident_manager = IncidentManager()
@@ -206,6 +209,11 @@ class ResourceManager:
                         str(overlay_path), api_client, tags, dry_run,
                         vertical_name=vertical_name,
                     )
+                elif resource_type == "rum_operations":
+                    result = self.rum_operation_manager.deploy(
+                        str(overlay_path), api_client, tags, dry_run,
+                        vertical_name=vertical_name,
+                    )
                 elif resource_type == "services":
                     result = self.service_manager.deploy(
                         str(overlay_path), api_client, tags, dry_run,
@@ -339,6 +347,10 @@ class ResourceManager:
                     })
                 elif resource_type == "slos":
                     result = self.slo_manager.deploy(
+                        str(vertical_path), api_client, tags, dry_run
+                    )
+                elif resource_type == "rum_operations":
+                    result = self.rum_operation_manager.deploy(
                         str(vertical_path), api_client, tags, dry_run
                     )
                 elif resource_type == "services":
@@ -482,6 +494,8 @@ class ResourceManager:
                     result = self.notebook_manager.teardown(api_client, vertical_name, dry_run)
                 elif resource_type == "slos":
                     result = self.slo_manager.teardown(api_client, vertical_name, dry_run)
+                elif resource_type == "rum_operations":
+                    result = self.rum_operation_manager.teardown(api_client, vertical_name, dry_run)
                 elif resource_type == "services":
                     result = self.service_manager.teardown(api_client, vertical_name, dry_run)
                 elif resource_type == "workflows":
@@ -574,6 +588,14 @@ class ResourceManager:
         except Exception as e:
             logger.error(f"Error listing SLOs: {str(e)}")
             results["slos"] = {"error": str(e), "total": 0}
+
+        try:
+            rum_op_status = self.rum_operation_manager.list_deployed(api_client, vertical_name)
+            results["rum_operations"] = rum_op_status
+            total_resources += rum_op_status.get("total", 0)
+        except Exception as e:
+            logger.error(f"Error listing RUM operations: {str(e)}")
+            results["rum_operations"] = {"error": str(e), "total": 0}
 
         try:
             service_status = self.service_manager.list_deployed(api_client, vertical_name)
