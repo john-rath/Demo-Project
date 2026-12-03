@@ -333,6 +333,75 @@ Service metrics (`{env_prefix}.app.requests_total` / `.errors_total` /
 `.latency_ms`, emitted by the `services:` block) carry `service_name` instead —
 filter those with `{service_name:…}`.
 
+### 1.12 OTel resource attributes never become host tags; agentless verticals need `host_infra`
+
+The simulator stamps `team:dd-demo-<vertical>` as an OTel **resource attribute**.
+The Datadog exporter puts it on spans, logs and metrics, but **not on the host
+object**. A service's `host:` (e.g. `pos-gw-01`) shows up in the Infrastructure
+List because of trace `host.name`, but with no Agent behind it the host has no
+tags and no `system.*` metrics. Symptom (retail, 2026-12-03): the Teams filter
+`team:dd-demo-retail` said "No hosts found", and the CPU column was blank.
+
+✅ For a vertical with no Agent, set `host_infra: {enabled: true}` in
+   `config.yaml`. `simulator/host_infra.py` then PUTs `team`/`vertical`/`env`/
+   `service` host tags (§1.10) and submits the Agent's core `system.*` set
+   (cpu user/system/iowait/idle/num_cores, load 1/5/15 + norm, mem, disk, net,
+   io) for each service host plus `<vertical>-simulator`. The Infrastructure
+   List's CPU / IOWait / Load columns read `system.cpu.idle`,
+   `system.cpu.iowait` and `system.load.norm.15`: with only `cpu.user` and
+   `load.1` the hosts API returns `cpu: null` (retail, 2026-12-03).
+❌ Sending `system.mem.total/used/usable` in bytes. The Agent sends them in
+   **MiB** and Datadog scales them x1024² for display (the metadata unit says
+   "byte"), so a 16 GiB host read as 16 PiB. Send MiB.
+✅ The host-info panel (OS, CPU model, cores, IP) is host **metadata**, not
+   metrics. host_infra verticals stamp `datadog.host.use_as_metadata: true`,
+   `os.description`, `host.cpu.*` and `host.ip` on their service resources and
+   send `system.cpu.logical.count` / `physical.count` / `frequency` as OTLP
+   metrics per host (`utils/otel.setup_host_metadata_meters`). Processes,
+   containers and integrations still need a real Agent.
+❌ Expecting `team`, or any other OTel resource attribute, to filter hosts in the
+   Infrastructure List.
+
+The simulator also needs resolved keys: its compose `environment:` passes
+`DD_API_KEY`/`DD_APP_KEY` from `op run`, because `env_file: .env` alone hands
+the container `op://` literals (CLAUDE.md §0.5). Host-tag search can lag the
+tags API by a few minutes after the first PUT.
+
+### 1.13 APM service pages need the Datadog Connector, SERVER spans, real durations, and `http.route`
+
+The APM service page (Service Summary, Resources, latency/error charts, Service
+Map) is built from `trace.*` stats, not from raw spans. Two separate things
+have to be right, or the page reads **"No data for this scope"** while the
+same spans still show up in Trace Explorer:
+
+1. **The collector must run the Datadog Connector.** Since collector-contrib
+   v0.95 the `datadog` *exporter* no longer computes trace metrics, and we run
+   `otel/opentelemetry-collector-contrib:latest`. `otel-collector-config.yaml`
+   wires `datadog/connector` as a traces-pipeline exporter and as the receiver
+   of a `metrics/apm-stats` pipeline. Don't remove it. The collector's startup
+   log says so in one line: "Trace metrics are now disabled in the Datadog
+   Exporter by default".
+2. **Spans must be shaped for stats.** Stats come from top-level spans, and
+   with `compute_top_level_by_span_kind: true` (set on both the connector and
+   the exporter) that means `SpanKind.SERVER` / CONSUMER. Any code that emits
+   service spans (`simulator/engine.py`, a `docker/` sidecar) must:
+   - open the entry span with `kind=SpanKind.SERVER`, outbound calls (HTTP to
+     another service, db/cache) with `kind=SpanKind.CLIENT`, and the target side
+     of a cross-service call as SERVER on the *target's* tracer. An OTel span
+     opened with no `kind=` is INTERNAL;
+   - pass explicit `start_time` / `end_time` (`end_on_exit=False` +
+     `span.end(end_time=…)`). A span that just opens and closes lasts
+     microseconds, so APM latency reads ~0ms;
+   - set `http.request.method` + `http.route`. The exporter builds the resource
+     name from those, and without a route every resource collapses to
+     `POST` / `GET` (`span_name_as_resource_name` is deprecated in 0.15x).
+
+To check in the org, query the stats directly. They should grow every tick:
+`sum:trace.http.server.request.hits{service:<name>} by {resource_name}.as_count()`.
+Don't rely on the tag-filtered metric listing (`/api/v2/metrics?filter[tags]=`),
+which lagged by more than 10 minutes when this was verified.
+Regression tests: `tests/test_simulator_apm_spans.py`.
+
 ---
 
 ## 2. Tag standards (strict)

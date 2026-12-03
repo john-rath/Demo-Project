@@ -25,8 +25,10 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from dd_demo_toolkit.utils.otel import (
     setup_global_meter,
+    setup_host_metadata_meters,
     setup_per_service_providers,
     shutdown_all,
+    simulator_hostname,
 )
 from dd_demo_toolkit.simulator.plugins import IncidentPlugin
 
@@ -311,9 +313,17 @@ class SimulatorEngine:
         self._build_services()
 
         # --- OTel Setup ---
+        # host_infra verticals have no Agent, so their virtual hosts get OS /
+        # CPU / IP host metadata from OTel resource attributes (host_infra.py).
+        host_attributes = None
+        if (config.get("host_infra", {}) or {}).get("enabled", False):
+            from dd_demo_toolkit.simulator.host_infra import host_resource_attributes
+            host_attributes = host_resource_attributes
+
         # 1. Global MeterProvider for device / IoT metrics
         self.meter_provider, self.meter = setup_global_meter(
             vertical_name=self.vertical_name,
+            host_attributes=host_attributes,
         )
 
         # 2. Per-service TracerProviders + LoggerProviders
@@ -336,7 +346,20 @@ class SimulatorEngine:
             services=service_dicts,
             display_name=self.display_name,
             vertical_name=self.vertical_name,
+            host_attributes=host_attributes,
         )
+
+        # 3. Per-host meters for the host-info CPU fields (cores, MHz). Built
+        # from config alone: they need the collector, not the REST API keys.
+        self.host_meter_providers: List[Any] = []
+        if host_attributes:
+            from dd_demo_toolkit.simulator.host_infra import host_metadata_metrics
+            hosts = {svc.host for svc in self.services.values()}
+            hosts.add(simulator_hostname(self.vertical_name))
+            self.host_meter_providers = setup_host_metadata_meters(
+                {h: host_attributes(h) for h in sorted(hosts)},
+                host_metadata_metrics,
+            )
 
         # Build device fleet
         self.fleet: List[DeviceProfile] = []
@@ -408,6 +431,38 @@ class SimulatorEngine:
                 "RUM simulation disabled for vertical '%s' (config)",
                 self.vertical_name,
             )
+
+        # Host infra for the virtual service hosts — host tags (team/vertical)
+        # and system.* metrics via the REST API, so the Infrastructure List
+        # filters and fills them. Config-gated (config.yaml -> host_infra.enabled,
+        # default False) so verticals with their own host story are untouched.
+        self.host_infra = None
+        host_cfg = config.get("host_infra", {}) or {}
+        if host_cfg.get("enabled", False) and self.services:
+            try:
+                from dd_demo_toolkit.simulator.host_infra import ServiceHostEmitter
+                from dd_demo_toolkit.utils.dd_api import DatadogAPIClient
+                # An unresolved 1Password ref means compose bypassed `op run`.
+                for key in ("DD_API_KEY", "DD_APP_KEY"):
+                    if os.environ.get(key, "").startswith("op://"):
+                        raise ValueError(
+                            f"{key} is an unresolved op:// reference; start via "
+                            "`make ui` / `make up` so `op run` resolves it"
+                        )
+                self.host_infra = ServiceHostEmitter(
+                    client=DatadogAPIClient(),
+                    vertical_name=self.vertical_name,
+                    services=self.services,
+                    latency_mult=lambda svc: self._service_incident_multipliers(svc)[1],
+                    extra_hosts={
+                        simulator_hostname(self.vertical_name): f"{self.vertical_name}-simulator"
+                    },
+                )
+                logger.info(
+                    "Host infra enabled: %d service hosts", len(self.host_infra.hosts)
+                )
+            except Exception as exc:
+                logger.warning(f"Host infra init failed: {exc}")
 
     # ------------------------------------------------------------------
     # Fleet & service builders
@@ -689,6 +744,13 @@ class SimulatorEngine:
             except Exception as exc:
                 logger.debug(f"RUM tick error: {exc}")
 
+        # Service-host tags + system metrics (REST API, self-throttled)
+        if self.host_infra:
+            try:
+                self.host_infra.tick()
+            except Exception as exc:
+                logger.debug(f"Host infra tick error: {exc}")
+
         self.tick_count += 1
 
     # ------------------------------------------------------------------
@@ -847,8 +909,10 @@ class SimulatorEngine:
             kind=SpanKind.SERVER,
             start_time=start_ns,
             end_on_exit=False,
+            # No "operation.name" attribute: Datadog uses it as the span's
+            # operation, which split each service's own requests from the
+            # calls into it (http.server.request) on the APM service page.
             attributes={
-                "operation.name": operation.name,
                 "session.id": session_id,
                 "correlation.id": correlation_id,
                 "http.method": http_method,
@@ -1188,6 +1252,11 @@ class SimulatorEngine:
         if self.rum:
             try:
                 self.rum.shutdown()
+            except Exception:
+                pass
+        for mp in self.host_meter_providers:
+            try:
+                mp.shutdown()
             except Exception:
                 pass
         shutdown_all(

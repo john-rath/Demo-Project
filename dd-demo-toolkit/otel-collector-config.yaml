@@ -41,6 +41,8 @@ exporters:
         cumulative_monotonic_mode: to_delta
     traces:
       span_name_as_resource_name: true
+      # Must match datadog/connector (the collector warns when only one sets it).
+      compute_top_level_by_span_kind: true
     # Host for OTLP telemetry that carries no resource host.name (the simulator's
     # device metrics). Driven by DD_HOSTNAME (set per active vertical in
     # docker-compose) so metrics land on e.g. `waste_management-simulator`, NOT a
@@ -52,6 +54,17 @@ exporters:
     verbosity: basic
     sampling_initial: 5
     sampling_thereafter: 200
+
+# APM trace metrics (trace.*.hits / errors / duration). They back the APM
+# service page, Resources, and the Service Map. Since collector-contrib v0.95
+# the datadog EXPORTER no longer computes them. Without this connector, spans
+# still reach Trace Explorer but every service page reads "No data for this
+# scope". The connector reads the traces pipeline and emits the stats into the
+# metrics/apm-stats pipeline below.
+connectors:
+  datadog/connector:
+    traces:
+      compute_top_level_by_span_kind: true
 
 extensions:
   health_check:
@@ -117,8 +130,16 @@ service:
         - resource
         - batch
       exporters:
+        - datadog/connector
         - datadog
         - debug
+
+    # APM stats computed by datadog/connector from the traces pipeline.
+    metrics/apm-stats:
+      receivers:
+        - datadog/connector
+      exporters:
+        - datadog
 
     logs:
       receivers:
