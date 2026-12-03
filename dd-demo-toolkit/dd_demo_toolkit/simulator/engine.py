@@ -409,6 +409,39 @@ class SimulatorEngine:
                 self.vertical_name,
             )
 
+        # Host infra for the virtual service hosts — host tags (team/vertical)
+        # and system.* metrics via the REST API, so the Infrastructure List
+        # filters and fills them. Config-gated (config.yaml -> host_infra.enabled,
+        # default False) so verticals with their own host story are untouched.
+        self.host_infra = None
+        host_cfg = config.get("host_infra", {}) or {}
+        if host_cfg.get("enabled", False) and self.services:
+            try:
+                from dd_demo_toolkit.simulator.host_infra import ServiceHostEmitter
+                from dd_demo_toolkit.utils.dd_api import DatadogAPIClient
+                from dd_demo_toolkit.utils.otel import simulator_hostname
+                # An unresolved 1Password ref means compose bypassed `op run`.
+                for key in ("DD_API_KEY", "DD_APP_KEY"):
+                    if os.environ.get(key, "").startswith("op://"):
+                        raise ValueError(
+                            f"{key} is an unresolved op:// reference; start via "
+                            "`make ui` / `make up` so `op run` resolves it"
+                        )
+                self.host_infra = ServiceHostEmitter(
+                    client=DatadogAPIClient(),
+                    vertical_name=self.vertical_name,
+                    services=self.services,
+                    latency_mult=lambda svc: self._service_incident_multipliers(svc)[1],
+                    extra_hosts={
+                        simulator_hostname(self.vertical_name): f"{self.vertical_name}-simulator"
+                    },
+                )
+                logger.info(
+                    "Host infra enabled: %d service hosts", len(self.host_infra.hosts)
+                )
+            except Exception as exc:
+                logger.warning(f"Host infra init failed: {exc}")
+
     # ------------------------------------------------------------------
     # Fleet & service builders
     # ------------------------------------------------------------------
@@ -688,6 +721,13 @@ class SimulatorEngine:
                 self.rum.tick(incident_state=self.incident_state)
             except Exception as exc:
                 logger.debug(f"RUM tick error: {exc}")
+
+        # Service-host tags + system metrics (REST API, self-throttled)
+        if self.host_infra:
+            try:
+                self.host_infra.tick()
+            except Exception as exc:
+                logger.debug(f"Host infra tick error: {exc}")
 
         self.tick_count += 1
 

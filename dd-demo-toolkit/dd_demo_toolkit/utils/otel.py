@@ -42,6 +42,19 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
+def simulator_hostname(vertical_name: str) -> str:
+    """
+    Host for the simulator's device metrics, e.g. ``retail-simulator``.
+
+    Without a resource host.name the collector stamps its DD_HOSTNAME fallback
+    (a fixed WM host), so every vertical's device metrics land on
+    ``wm-fleet-simulator``. Underscores are swapped for hyphens because the
+    Datadog exporter rejects non-RFC1123 hostnames
+    (``waste_management-simulator`` crashes it).
+    """
+    return f"{vertical_name.replace('_', '-')}-simulator"
+
+
 def setup_global_meter(
     endpoint: Optional[str] = None,
     insecure: bool = True,
@@ -51,7 +64,8 @@ def setup_global_meter(
     Set up the global MeterProvider for IoT device metrics.
 
     Device metrics don't carry a service.name resource — they represent
-    infrastructure. The resource identifies the simulator itself.
+    infrastructure. The resource identifies the simulator itself, including
+    its own host (see ``simulator_hostname``).
 
     Returns:
         Tuple of (meter_provider, meter)
@@ -62,6 +76,7 @@ def setup_global_meter(
         ResourceAttributes.SERVICE_NAME: f"{vertical_name}-simulator",
         ResourceAttributes.SERVICE_VERSION: "1.0.0",
         "deployment.environment.name": "demo",
+        "host.name": simulator_hostname(vertical_name),
         "team": f"dd-demo-{vertical_name}",
     })
 
