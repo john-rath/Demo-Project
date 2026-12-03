@@ -333,6 +333,28 @@ Service metrics (`{env_prefix}.app.requests_total` / `.errors_total` /
 `.latency_ms`, emitted by the `services:` block) carry `service_name` instead —
 filter those with `{service_name:…}`.
 
+### 1.12 OTel resource attributes never become host tags; agentless verticals need `host_infra`
+
+The simulator stamps `team:dd-demo-<vertical>` as an OTel **resource attribute**.
+The Datadog exporter puts it on spans, logs and metrics, but **not on the host
+object**. A service's `host:` (e.g. `pos-gw-01`) shows up in the Infrastructure
+List because of trace `host.name`, but with no Agent behind it the host has no
+tags and no `system.*` metrics. Symptom (retail, 2026-12-03): the Teams filter
+`team:dd-demo-retail` said "No hosts found", and the CPU column was blank.
+
+✅ For a vertical with no Agent, set `host_infra: {enabled: true}` in
+   `config.yaml`. `simulator/host_infra.py` then PUTs `team`/`vertical`/`env`/
+   `service` host tags (§1.10) and submits `system.cpu.user`, `system.load.1`,
+   `system.mem.pct_usable` and `system.disk.in_use` for each service host plus
+   `<vertical>-simulator`.
+❌ Expecting `team`, or any other OTel resource attribute, to filter hosts in the
+   Infrastructure List.
+
+The simulator also needs resolved keys: its compose `environment:` passes
+`DD_API_KEY`/`DD_APP_KEY` from `op run`, because `env_file: .env` alone hands
+the container `op://` literals (CLAUDE.md §0.5). Host-tag search can lag the
+tags API by a few minutes after the first PUT.
+
 ---
 
 ## 2. Tag standards (strict)

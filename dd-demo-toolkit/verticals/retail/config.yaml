@@ -49,6 +49,13 @@ rum:
   app_name: "KnitWell Storefront"
   app_type: "browser"
 
+# Infrastructure List: no Agent runs for retail, so the simulator tags each
+# service host (team:dd-demo-retail, vertical:retail, service:...) and sends
+# system.cpu/load/mem/disk for it via the API. Without this the Teams filter
+# shows "No hosts found" and the CPU column is blank.
+host_infra:
+  enabled: true
+
 locations:
   dimensions:
   - name: brand

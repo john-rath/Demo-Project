@@ -42,6 +42,11 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
       - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
       - PYTHONUNBUFFERED=1
+      # env_file above injects .env's op:// literals; these override them with
+      # the values `op run` resolved (CLAUDE.md §0.5). Used by host_infra (host
+      # tags + system metrics) and the LLM Obs evaluation submitter.
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`, or wrap with `op run --env-file=.env -- docker compose ...`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`, or wrap with `op run --env-file=.env -- docker compose ...`}
       # DD_DEMO_VERTICAL and the optional DD_DEMO_SUB_VERTICAL come from
       # .env via env_file above. When DD_DEMO_SUB_VERTICAL is set
       # (e.g. "bd"), the Dockerfile CMD appends --sub-vertical so the

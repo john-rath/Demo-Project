@@ -47,7 +47,11 @@ def config():
 
 
 @pytest.fixture()
-def engine(config):
+def engine(config, monkeypatch):
+    # Retail enables host_infra (REST API); keep these tests offline even when
+    # the shell has real keys exported.
+    monkeypatch.delenv("DD_API_KEY", raising=False)
+    monkeypatch.delenv("DD_APP_KEY", raising=False)
     return SimulatorEngine(config)
 
 
