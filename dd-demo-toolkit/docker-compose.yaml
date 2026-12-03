@@ -1078,6 +1078,10 @@ services:
       - DD_SERVICE=knitwell-storefront
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
+      # Backend APM (service knitwell-storefront-api) via the shared collector.
+      # Only this service: the flag controller and Bits investigator share the
+      # image but have no endpoint, so they don't trace.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
     volumes:
       - cascade-state:/cascade-state   # rw: /_demo writes trigger files
     restart: unless-stopped

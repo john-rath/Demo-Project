@@ -26,6 +26,15 @@
         applicationId: c.applicationId, clientToken: c.clientToken, site: c.site,
         service: c.service, env: c.env, version: c.version,
         sessionSampleRate: 100, sessionReplaySampleRate: 100,
+        // W3C traceparent on the traced API calls (TRACED_PATHS in
+        // storefront.py), so each RUM resource links to its backend trace.
+        traceSampleRate: 100,
+        allowedTracingUrls: [{
+          match: function (url) {
+            return /^\/api\/(checkout|recs)$/.test(new URL(url, location.href).pathname);
+          },
+          propagatorTypes: ['tracecontext']
+        }],
         trackUserInteractions: true, trackResources: true, trackLongTasks: true,
         trackViewsManually: true, defaultPrivacyLevel: 'mask-user-input'
       });
