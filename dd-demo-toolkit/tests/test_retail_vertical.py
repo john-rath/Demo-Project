@@ -174,13 +174,22 @@ def test_cascade_is_isolated_to_loft_web_and_recovers(engine, plugin_cls):
     assert loft_web_fail > 0.2, "LOFT web checkout failures never climbed"
     assert loft_web_conv < 2.0, "LOFT web conversion never dropped"
 
-    # Everything else — LOFT app and every other brand — stays at baseline.
+    # Everything else (LOFT app and every other brand) stays at baseline. The
+    # failure rate is judged over the whole peak window, as a monitor would: a
+    # single 15s sample is ~35 orders at a 1% fail rate, so across ~15 brand x
+    # channel groups and every peak tick, some sample hits 10% by chance alone.
+    window = {}
     for snap in peak:
-        for (brand, channel), agg in snap.items():
-            if channel == "flag" or (brand, channel) == ("loft", "web_storefront"):
+        for key, agg in snap.items():
+            if key[1] == "flag" or key == ("loft", "web_storefront"):
                 continue
-            assert _fail_rate(agg) < 0.1, (brand, channel)
-            assert min(agg["conv"]) > 2.0, (brand, channel)
+            tot = window.setdefault(key, {"orders": 0.0, "failures": 0.0})
+            tot["orders"] += agg["orders"]
+            tot["failures"] += agg["failures"]
+            assert min(agg["conv"]) > 2.0, key
+    for key, tot in window.items():
+        assert _fail_rate(tot) < 0.05, key
+    for snap in peak:
         # Only LOFT got the flag.
         assert snap[("loft", "flag")] == 50
         assert all(v == 0 for (b, c), v in snap.items() if c == "flag" and b != "loft")
