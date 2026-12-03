@@ -1,0 +1,33 @@
+# RUM Operations (Journey Monitoring) for the KnitWell Storefront RUM app.
+# View/action names match docker/knitwell_storefront/static/index.html.
+# The application id is resolved at deploy time (DD_RUM_APPLICATION_ID, else
+# the RUM app named in config.yaml rum.app_name).
+rum_operations:
+  - name: kw-checkout
+    display_name: Checkout
+    description: Shopper reaches checkout and lands on the order confirmation; fails on a payment error.
+    category: page_navigation
+    start: {event_type: view, query: "@view.name:checkout"}
+    success: {event_type: view, query: "@view.name:confirmation"}
+    failure: {event_type: error, query: "@view.name:checkout @error.message:*"}
+    abandonment: true
+    tags: ["journey:checkout"]
+
+  - name: kw-browse-to-purchase
+    display_name: Browse to purchase
+    description: Shopper views a product and completes an order; abandonment when they leave the product page.
+    category: custom
+    start: {event_type: view, query: "@view.name:product"}
+    success: {event_type: action, query: "@view.name:checkout @action.name:order_completed"}
+    failure: {event_type: error, query: "@view.name:checkout @error.message:*"}
+    abandonment: true
+    tags: ["journey:browse-to-purchase"]
+
+  - name: kw-ai-recommendations
+    display_name: AI recommendations
+    description: Complete-the-look widget renders and the shopper clicks a recommendation; fails on a recs timeout.
+    category: custom
+    start: {event_type: action, query: "@view.name:product @action.name:recommendations_shown"}
+    success: {event_type: action, query: "@view.name:product @action.name:rec_click"}
+    failure: {event_type: error, query: "@view.name:product @error.message:*RecsTimeoutError*"}
+    tags: ["journey:ai-recommendations"]
