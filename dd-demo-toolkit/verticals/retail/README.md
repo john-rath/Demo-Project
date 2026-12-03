@@ -134,7 +134,7 @@ regression right away.
 | Network Device Monitoring | ~95 real NDM devices on native vendor profiles: device pages, interfaces, SD-WAN tunnels, the topology map per store and per DC fabric (see below). |
 | Notebooks | **LOFT Web Checkout Regression RCA** (flag → checkout → revenue) and **Talbots AI Recs Regression RCA** (data → AI → revenue). |
 | RUM → **KnitWell Storefront** | Real sessions with Session Replay, the view funnel (home → category → product → cart → checkout → confirmation), `express-pay-v2` feature-flag evaluations, errors and rage clicks. |
-| LLM Observability | Live traces in `ml_app:product-recommender`, plus **Experiments** in project *KnitWell Product Recommender*: 3 models × 2 prompt versions on relevance, inventory grounding, invented SKUs, brand voice and AI Guard refusal. |
+| LLM Observability | Live traces in `ml_app:product-recommender`, plus **Experiments** in project *KnitWell Product Recommender*: 3 models × 2 prompt versions on relevance, inventory grounding, invented SKUs, brand voice and AI Guard refusal, one run per candidate each hour (`retail-recs-experiment`, service `knitwell-recs-experiment`). |
 | Bits AI | An investigation starts automatically on each incident's P1 alert (see above): the root cause, its evidence, and the hypothesis tree. |
 | Workflows | Express-pay evidence and notify (the canary guardrail does the rollback), recommender fallback on a stale feed, and card-testing blocking. The "act" steps are no-ops until a connection is bound (see `workflows.yaml`). |
 

@@ -16,6 +16,25 @@ from dd_demo_toolkit.utils.dd_api import DatadogAPIClient
 
 logger = logging.getLogger(__name__)
 
+_TEAM_PREFIX = "dd-demo-"
+_LIVE_STATES = {"active", "stable"}
+
+
+def _team_handle(vertical_name: str) -> str:
+    return f"{_TEAM_PREFIX}{vertical_name}"
+
+
+def _is_owned_live(incident: Dict[str, Any], vertical_name: Optional[str]) -> bool:
+    """True if a live incident carries the toolkit team for this scope."""
+    fields = (incident.get("attributes") or {}).get("fields") or {}
+    state = ((fields.get("state") or {}).get("value") or "").lower()
+    if state not in _LIVE_STATES:
+        return False
+    teams = (fields.get("teams") or {}).get("value") or []
+    if vertical_name is None:
+        return any(str(t).startswith(_TEAM_PREFIX) for t in teams)
+    return _team_handle(vertical_name) in teams
+
 
 class IncidentManager:
     """Manages creation and lifecycle of Datadog incidents."""
@@ -164,11 +183,14 @@ class IncidentManager:
             "message": "",
         }
 
+        # Incident state is a dropdown field (fields.state). A top-level
+        # ``status`` attribute is not part of the API and resolves nothing.
         payload = {
             "data": {
+                "id": incident_id,
                 "type": "incidents",
                 "attributes": {
-                    "status": "resolved",
+                    "fields": {"state": {"type": "dropdown", "value": "resolved"}},
                 },
             }
         }
@@ -213,16 +235,22 @@ class IncidentManager:
         }
 
         try:
-            # Filter for active incidents — either scoped to one vertical or
-            # the full toolkit-managed set.
+            # Incidents carry no tags; toolkit incidents are scoped by the
+            # ``teams`` field (dd-demo-<vertical>), which the search endpoint
+            # can filter on. "Live" means active or stable.
             if vertical_name is None:
-                filter_query = "tag:dd-demo-toolkit:true AND status:active"
+                query = f"teams:{_TEAM_PREFIX}* AND state:(active OR stable)"
                 scope_label = "all toolkit-managed verticals"
             else:
-                filter_query = f"tag:vertical:{vertical_name} AND status:active"
+                query = f"teams:{_team_handle(vertical_name)} AND state:(active OR stable)"
                 scope_label = f"vertical '{vertical_name}'"
-            response = api_client.list_incidents(filter_query=filter_query)
-            incidents = response.get("data", [])
+            response = api_client.list_incidents(query=query)
+            # Never trust the server-side filter alone: a dropped or ignored
+            # query once returned every incident in the org. Keep only live
+            # incidents that carry this toolkit's team.
+            incidents = [
+                i for i in response.get("data", []) if _is_owned_live(i, vertical_name)
+            ]
             result["total"] = len(incidents)
             result["incidents"] = incidents
             logger.info(f"Found {len(incidents)} active incident(s) for {scope_label}")
@@ -294,7 +322,11 @@ class IncidentManager:
                     result["resolved_titles"].append(incident_title)
                     result["total_resolved"] += 1
                 else:
-                    self.resolve_incident(api_client, incident_id)
+                    resolved = self.resolve_incident(api_client, incident_id)
+                    if resolved.get("status") != "success":
+                        result["errors"].append(resolved.get("message", ""))
+                        result["total_errors"] += 1
+                        continue
                     result["resolved_ids"].append(incident_id)
                     result["resolved_titles"].append(incident_title)
                     result["total_resolved"] += 1
@@ -344,9 +376,14 @@ class IncidentManager:
                 "detection_method": {
                     "type": "dropdown",
                     "value": detection_method,
-                }
+                },
+                # Incidents have no tags (a ``tags`` attribute is dropped), so
+                # the team is the marker teardown scopes and verifies by.
+                "teams": {
+                    "type": "autocomplete",
+                    "value": [_team_handle(vertical_name)],
+                },
             },
-            "tags": [f"vertical:{vertical_name}", "dd-demo-toolkit:true", f"team:dd-demo-{vertical_name}"],
         }
 
         relationships = {}

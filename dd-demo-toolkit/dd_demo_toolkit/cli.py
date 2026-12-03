@@ -471,19 +471,32 @@ def cmd_list(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
-def _load_shared_plugins(engine) -> None:
+def _load_shared_plugins(engine, config=None) -> None:
     """
-    Load plugins from verticals/_shared/plugins/ that run for every vertical.
+    Load the shared plugins a vertical opts into from verticals/_shared/plugins/.
+
+    ``config.yaml -> shared_plugins`` lists module stems (e.g.
+    ``identity_proxy_heap_leak``). The default is none: a shared plugin
+    drives a specific stack (identity-proxy lives in healthcare's mock-app
+    profile), so loading it for every vertical runs incidents against
+    services that vertical never starts.
     """
     import importlib.util
     from dd_demo_toolkit.simulator.plugins import IncidentPlugin
 
-    plugins_dir = Path("verticals") / "_shared" / "plugins"
-    if not plugins_dir.is_dir():
+    wanted = list((config or {}).get("shared_plugins") or [])
+    if not wanted:
         return
 
-    for py_file in sorted(plugins_dir.glob("*.py")):
-        if py_file.name.startswith("_"):
+    plugins_dir = Path("verticals") / "_shared" / "plugins"
+    if not plugins_dir.is_dir():
+        print_warning(f"shared_plugins set but {plugins_dir} does not exist")
+        return
+
+    for stem in wanted:
+        py_file = plugins_dir / f"{stem}.py"
+        if not py_file.is_file():
+            print_warning(f"Unknown shared plugin '{stem}' (no {py_file})")
             continue
         try:
             spec = importlib.util.spec_from_file_location(
@@ -633,7 +646,7 @@ def cmd_simulate(args: argparse.Namespace) -> None:
         # sub-vertical overlay is active, also load the overlay's plugins
         # so its scripted incidents (e.g. the BD Pyxis cascade) run on top
         # of the base vertical's existing plugins.
-        _load_shared_plugins(engine)
+        _load_shared_plugins(engine, config)
         _load_plugins(engine, args.vertical)
         if sub_vertical:
             _load_overlay_plugins(engine, args.vertical, sub_vertical)
