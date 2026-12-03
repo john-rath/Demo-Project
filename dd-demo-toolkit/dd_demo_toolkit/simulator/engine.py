@@ -25,8 +25,10 @@ from opentelemetry.trace import SpanKind, Status, StatusCode
 
 from dd_demo_toolkit.utils.otel import (
     setup_global_meter,
+    setup_host_metadata_meters,
     setup_per_service_providers,
     shutdown_all,
+    simulator_hostname,
 )
 from dd_demo_toolkit.simulator.plugins import IncidentPlugin
 
@@ -311,9 +313,17 @@ class SimulatorEngine:
         self._build_services()
 
         # --- OTel Setup ---
+        # host_infra verticals have no Agent, so their virtual hosts get OS /
+        # CPU / IP host metadata from OTel resource attributes (host_infra.py).
+        host_attributes = None
+        if (config.get("host_infra", {}) or {}).get("enabled", False):
+            from dd_demo_toolkit.simulator.host_infra import host_resource_attributes
+            host_attributes = host_resource_attributes
+
         # 1. Global MeterProvider for device / IoT metrics
         self.meter_provider, self.meter = setup_global_meter(
             vertical_name=self.vertical_name,
+            host_attributes=host_attributes,
         )
 
         # 2. Per-service TracerProviders + LoggerProviders
@@ -336,7 +346,20 @@ class SimulatorEngine:
             services=service_dicts,
             display_name=self.display_name,
             vertical_name=self.vertical_name,
+            host_attributes=host_attributes,
         )
+
+        # 3. Per-host meters for the host-info CPU fields (cores, MHz). Built
+        # from config alone: they need the collector, not the REST API keys.
+        self.host_meter_providers: List[Any] = []
+        if host_attributes:
+            from dd_demo_toolkit.simulator.host_infra import host_metadata_metrics
+            hosts = {svc.host for svc in self.services.values()}
+            hosts.add(simulator_hostname(self.vertical_name))
+            self.host_meter_providers = setup_host_metadata_meters(
+                {h: host_attributes(h) for h in sorted(hosts)},
+                host_metadata_metrics,
+            )
 
         # Build device fleet
         self.fleet: List[DeviceProfile] = []
@@ -419,7 +442,6 @@ class SimulatorEngine:
             try:
                 from dd_demo_toolkit.simulator.host_infra import ServiceHostEmitter
                 from dd_demo_toolkit.utils.dd_api import DatadogAPIClient
-                from dd_demo_toolkit.utils.otel import simulator_hostname
                 # An unresolved 1Password ref means compose bypassed `op run`.
                 for key in ("DD_API_KEY", "DD_APP_KEY"):
                     if os.environ.get(key, "").startswith("op://"):
@@ -1230,6 +1252,11 @@ class SimulatorEngine:
         if self.rum:
             try:
                 self.rum.shutdown()
+            except Exception:
+                pass
+        for mp in self.host_meter_providers:
+            try:
+                mp.shutdown()
             except Exception:
                 pass
         shutdown_all(
