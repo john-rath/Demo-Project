@@ -165,14 +165,17 @@ def _await_exposure(page, sent: dict, timeout_s: float = 45) -> None:
 
 
 def _flush(page):
-    """Send buffered vitals/replay before the context closes (see traffic_generator.py)."""
+    """Leave the site so the RUM SDK sends its buffer before the context closes.
+
+    The SDK batches events and only flushes on a real page exit. It ignores
+    untrusted (script-dispatched) visibilitychange/pagehide events, so faking
+    them sent nothing and every event from the last ~30s of a session was lost:
+    checkout, place_order, order_completed and the confirmation view (about 1 in
+    10 orders reached RUM). Navigating away fires trusted exit events and the SDK
+    beacons the batch, like a shopper closing the tab."""
     try:
-        page.evaluate("""() => {
-          try { Object.defineProperty(document, 'visibilityState', {value:'hidden', configurable:true}); } catch(e){}
-          document.dispatchEvent(new Event('visibilitychange'));
-          window.dispatchEvent(new Event('pagehide'));
-        }""")
-        page.wait_for_timeout(1200)
+        page.goto("about:blank", wait_until="load", timeout=5000)
+        page.wait_for_timeout(1500)
     except Exception:
         pass
 

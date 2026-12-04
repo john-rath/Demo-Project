@@ -152,3 +152,26 @@ def test_attack_payloads_are_sent_url_encoded(shopper, monkeypatch):
 def test_card_test_requests_come_from_the_chicos_checkout_page(shopper):
     for headers, _q, _b in shopper._card_test_burst("attack"):
         assert headers["Referer"].endswith("/chicos/checkout")
+
+
+def test_flush_leaves_the_page_so_rum_sends_its_buffer(shopper):
+    """Regression (2026-12-03): the RUM SDK ignores script-dispatched
+    visibilitychange/pagehide events, so the old fake flush lost each session's
+    last ~30s of events (checkout, order_completed, confirmation): about 1 in 10
+    shopper orders reached RUM. A real navigation away fires trusted exit events."""
+    calls = []
+
+    class _Page:
+        def goto(self, url, **kw):
+            calls.append(("goto", url))
+
+        def wait_for_timeout(self, ms):
+            calls.append(("wait", ms))
+
+        def evaluate(self, script, *a):
+            calls.append(("evaluate", script))
+
+    shopper._flush(_Page())
+    assert calls[0] == ("goto", "about:blank")
+    assert any(c[0] == "wait" and c[1] >= 1000 for c in calls), "give the beacon time to go out"
+    assert not any(c[0] == "evaluate" for c in calls), "synthetic events are ignored by the SDK"
