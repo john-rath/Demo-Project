@@ -13,6 +13,8 @@ directly against the fleet — never touches the Datadog API or a container.
 
 import importlib.util
 import itertools
+import socket
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -653,6 +655,60 @@ def test_bits_investigator_failed_trigger_is_not_retried_in_a_loop(tmp_path, mon
     seen = set()
     assert bi.poll_once(seen) == [] and bi.poll_once(seen) == []
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("err", [
+    urllib.error.URLError(socket.gaierror(-2, "Name or service not known")),
+    urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+    TimeoutError("timed out"),
+])
+def test_bits_investigator_network_errors_are_retryable_not_fatal(tmp_path, monkeypatch, err):
+    """Regression (2026-12-07): only HTTPError was caught, so a DNS or connection
+    failure escaped the poll loop and crashed the watcher (31 restarts in a day)."""
+    bi = _bits_investigator(tmp_path, monkeypatch)
+
+    def down(*a, **kw):
+        raise err
+
+    monkeypatch.setattr(bi.urllib.request, "urlopen", down)
+    with pytest.raises(bi.NetworkError):
+        bi._call("POST", "/events/search", {})
+    assert issubclass(bi.NetworkError, RuntimeError), "the poll loop's handler must catch it"
+
+
+def test_bits_investigator_retries_an_alert_after_a_network_blip(tmp_path, monkeypatch):
+    bi = _bits_investigator(tmp_path, monkeypatch)
+    attempts = []
+
+    def fake_call(method, path, body=None):
+        if path == "/events/search":
+            return {"data": [_alert_event("e1", 101, 1, "alert")]}
+        attempts.append(path)
+        if len(attempts) == 1:
+            raise bi.NetworkError("POST /bits-ai/investigations → Connection refused")
+        return {"data": {"attributes": {"investigation_id": "inv-1"}}}
+
+    monkeypatch.setattr(bi, "_call", fake_call)
+    seen = set()
+    assert bi.poll_once(seen) == [] and "e1" not in seen, "Datadog never answered: not handled yet"
+    assert bi.poll_once(seen) == ["inv-1"] and "e1" in seen
+    assert bi.poll_once(seen) == [] and len(attempts) == 2
+
+
+def test_bits_investigator_initial_scan_waits_out_a_network_blip(tmp_path, monkeypatch):
+    """Giving up on the first scan would treat alerts already firing as new incidents."""
+    bi = _bits_investigator(tmp_path, monkeypatch)
+    results = [bi.NetworkError("DNS"), [{"event_id": "old"}]]
+
+    def fake_transitions():
+        r = results.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(bi, "alert_transitions", fake_transitions)
+    monkeypatch.setattr(bi.time, "sleep", lambda s: None)
+    assert bi._initial_scan() == {"old"}
 
 
 def test_retail_p1_monitors_open_each_incident_and_all_are_service_scoped():

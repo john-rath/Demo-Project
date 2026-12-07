@@ -44,6 +44,10 @@ LOOKBACK = os.getenv("BITS_LOOKBACK", "now-15m")
 SEEN_FILE = Path(os.getenv("CASCADE_STATE_DIR", "/cascade-state")) / f"{VERTICAL}-bits-investigated.json"
 
 
+class NetworkError(RuntimeError):
+    """Datadog unreachable (DNS, refused connection, timeout): retry on the next poll."""
+
+
 def _call(method: str, path: str, body: dict | None = None) -> dict:
     req = urllib.request.Request(API + path, method=method, headers=HEADERS,
                                  data=json.dumps(body).encode() if body is not None else None)
@@ -53,6 +57,11 @@ def _call(method: str, path: str, body: dict | None = None) -> dict:
             return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"{method} {path} → {e.code}: {e.read().decode()[:400]}") from None
+    except OSError as e:
+        # URLError, socket.gaierror, ConnectionRefusedError and timeouts are all
+        # OSError. They used to escape and crash the watcher (31 restarts in a day
+        # after a laptop wake), so a blip during an incident delayed its investigation.
+        raise NetworkError(f"{method} {path} → {e}") from None
 
 
 def _epoch_ms(ts: str) -> int:
@@ -112,6 +121,12 @@ def poll_once(seen: set) -> list[str]:
         seen.add(alert["event_id"])  # mark first: a failed trigger is logged, never retried in a loop
         try:
             inv = trigger(alert)
+        except NetworkError as e:
+            # Datadog never answered, so this alert still needs its investigation.
+            seen.discard(alert["event_id"])
+            log.warning("network error starting investigation for %s %s, retrying next poll: %s",
+                        alert["name"], alert["groups"], e)
+            break
         except RuntimeError as e:
             log.warning("could not start investigation for %s %s: %s", alert["name"], alert["groups"], e)
             continue
@@ -129,21 +144,34 @@ def main() -> None:
     seen = _load_seen()
     if not seen:
         # First start: alerts that fired before we were watching are history, not new incidents.
-        try:
-            seen = {a["event_id"] for a in alert_transitions()}
-        except RuntimeError as e:
-            log.warning("initial scan failed: %s", e)
+        seen = _initial_scan()
         _save_seen(seen)
     log.info("watching P%d alerts for vertical:%s (every %ss)", PRIORITY, VERTICAL, POLL_SEC)
     while True:
-        before = len(seen)
+        before = set(seen)
         try:
             poll_once(seen)
         except RuntimeError as e:
             log.warning("poll failed: %s", e)
-        if len(seen) != before:
+        except Exception:  # never let one bad response stop the watcher
+            log.exception("poll failed unexpectedly")
+        if seen != before:
             _save_seen(seen)
         time.sleep(POLL_SEC)
+
+
+def _initial_scan() -> set:
+    """Event IDs already alerting at first start. Retried while Datadog is unreachable,
+    so a network blip at startup doesn't turn old alerts into new investigations."""
+    while True:
+        try:
+            return {a["event_id"] for a in alert_transitions()}
+        except NetworkError as e:
+            log.warning("initial scan failed, retrying: %s", e)
+            time.sleep(POLL_SEC)
+        except RuntimeError as e:
+            log.warning("initial scan failed: %s", e)
+            return set()
 
 
 if __name__ == "__main__":
