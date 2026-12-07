@@ -24,6 +24,21 @@ SESSION_LINGER_SEC = float(os.getenv("SESSION_LINGER_SEC", "12"))
 ACTIONS = ["#btn-ask", "#btn-locate", "#btn-summary", "#btn-ask", "#btn-ask"]
 
 
+def _flush(page) -> None:
+    """Leave the portal so the RUM SDK sends its buffer before the context closes.
+
+    The SDK batches events (LCP/CLS, the last actions) and only flushes on a
+    real page exit. It ignores untrusted (script-dispatched)
+    visibilitychange/pagehide events, so faking them sent nothing and each
+    session's tail was lost. Navigating away fires trusted exit events and the
+    SDK beacons the batch, like a user closing the tab."""
+    try:
+        page.goto("about:blank", wait_until="load", timeout=5000)
+        page.wait_for_timeout(1500)
+    except Exception:
+        pass
+
+
 def run_session(browser) -> None:
     ctx = browser.new_context(viewport={"width": 1280, "height": 800})
     page = ctx.new_page()
@@ -61,24 +76,7 @@ def run_session(browser) -> None:
             page.wait_for_timeout(int(random.uniform(1200, 3500)))
 
         page.wait_for_timeout(int(SESSION_LINGER_SEC * 1000))
-
-        # Flush web vitals. The RUM browser SDK batches LCP/CLS and beacons
-        # them on `visibilitychange -> hidden` / `pagehide`. Closing the
-        # browser context abruptly skips that flush — vitals stay buffered
-        # and never reach Datadog. Simulate the tab going hidden, then give
-        # the SDK a moment to send via navigator.sendBeacon.
-        try:
-            page.evaluate("""
-                () => {
-                  try { Object.defineProperty(document, 'visibilityState', {value:'hidden', configurable:true}); } catch(e){}
-                  try { Object.defineProperty(document, 'hidden',         {value:true,     configurable:true}); } catch(e){}
-                  document.dispatchEvent(new Event('visibilitychange'));
-                  window.dispatchEvent(new Event('pagehide'));
-                }
-            """)
-            page.wait_for_timeout(1000)
-        except Exception:
-            pass
+        _flush(page)
     except Exception as e:
         print(f"[traffic] session error: {e}", flush=True)
     finally:
