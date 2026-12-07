@@ -468,7 +468,7 @@ async def assistant_chat(request: Request) -> JSONResponse:
 # ---------------------------------------------------------------------------
 
 INCIDENTS = {
-    "express-pay": {"title": "LOFT web checkout: express-pay-v2 flag rollout", "state": "retail-checkout.json"},
+    "express-pay": {"title": "Web checkout: express-pay-v2 flag rollout", "state": "retail-checkout.json"},
     "stale-inventory": {"title": "Talbots: inventory feed stall → out-of-stock AI recs", "state": "retail-recs.json"},
     "card-testing": {"title": "Chico's: card-testing bot attack on checkout", "state": "retail-security.json"},
 }

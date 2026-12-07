@@ -42,6 +42,11 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
       - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
       - PYTHONUNBUFFERED=1
+      # Retail only: the express-pay flag regression recurs on these brands, one
+      # every N minutes on the clock (empty = off; Talbots and Chico's own the
+      # other two incidents). Pause at runtime: `make express-pay-rotation STATE=off`.
+      - RETAIL_EXPRESS_PAY_ROTATION=${RETAIL_EXPRESS_PAY_ROTATION-loft,ann-taylor,whbm,soma,lane-bryant}
+      - RETAIL_EXPRESS_PAY_INTERVAL_MIN=${RETAIL_EXPRESS_PAY_INTERVAL_MIN:-20}
       # env_file above injects .env's op:// literals; these override them with
       # the values `op run` resolved (CLAUDE.md §0.5). Used by host_infra (host
       # tags + system metrics) and the LLM Obs evaluation submitter.

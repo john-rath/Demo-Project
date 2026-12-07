@@ -4,7 +4,7 @@ On start it provisions, idempotently, through the Datadog Feature Flags API:
   * a flag environment `demo` (matches the storefront's DD_ENV / RUM env),
   * the boolean flag `express-pay-v2` (variants on / off, default off),
   * the flag enabled in that environment,
-  * one targeting rule: `brand ONE_OF [loft]` → on X% / off (100-X)%.
+  * one targeting rule: `brand ONE_OF [<incident brand>]` → on X% / off (100-X)%.
 
 Canary mode (default): when an express-pay incident is triggered it starts a
 real Datadog Feature Flags CANARY on the LOFT rule (10% → 25% → 50%, a step a
@@ -13,7 +13,9 @@ compares treatment vs control on the storefront's real RUM errors and aborts the
 rollout itself; the controller publishes Datadog's live exposure / abort state
 to /cascade-state/retail-flag-live.json, which the simulator plugin follows, and
 posts Datadog events for start / abort. Scripted mode (FLAG_MODE=scripted)
-mirrors the plugin's rollout percentage onto the rule instead. Keys come from `op run` at `make up`; this never runs
+mirrors the plugin's rollout percentage onto the rule instead, on whichever
+brand the incident is on (the express-pay rotation moves it between brands;
+canary mode is LOFT only). Keys come from `op run` at `make up`; this never runs
 in the browser.
 """
 
@@ -43,7 +45,13 @@ FLAG_ENV = os.getenv("FLAG_ENV", "demo")
 TARGET_BRAND = os.getenv("FLAG_TARGET_BRAND", "loft")
 STATE_FILE = Path(os.getenv("CASCADE_STATE_DIR", "/cascade-state")) / "retail-checkout.json"
 POLL_SEC = float(os.getenv("FLAG_POLL_SEC", "5"))
-ALLOCATION_KEY = f"{TARGET_BRAND}-express-pay-canary"
+
+
+def _allocation_key(brand: str) -> str:
+    return f"{brand}-express-pay-canary"
+
+
+ALLOCATION_KEY = _allocation_key(TARGET_BRAND)  # canary mode
 
 
 def _call(method: str, path: str, body: dict | None = None) -> dict:
@@ -101,31 +109,34 @@ def variant_ids(flag_id: str) -> dict:
     return {v["key"]: v["id"] for v in flag["attributes"].get("variants", []) if v.get("id")}
 
 
-def _allocation_id(flag_id: str, env_id: str) -> str | None:
+def _allocation_id(flag_id: str, env_id: str, key: str = ALLOCATION_KEY) -> str | None:
     """ID of our targeting rule if it already exists. The PUT replaces the
     allocation set, but re-sending an existing key without its `id` is a 409."""
     flag = _call("GET", f"/feature-flags/{flag_id}")["data"]["attributes"]
     for env in flag.get("feature_flag_environments", []):
         if env.get("environment_id") == env_id:
             for alloc in env.get("allocations") or []:
-                if alloc.get("key") == ALLOCATION_KEY:
+                if alloc.get("key") == key:
                     return alloc.get("id")
     return None
 
 
-def set_rollout(flag_id: str, env_id: str, pct: float, variants: dict) -> None:
+def set_rollout(flag_id: str, env_id: str, pct: float, variants: dict, brand: str = TARGET_BRAND) -> None:
+    """One rule, on `brand` only. A new brand's key replaces the previous brand's
+    rule (the PUT sets the whole allocation list), so only one brand is ever exposed."""
     pct = max(0.0, min(100.0, float(pct)))
-    alloc_id = _allocation_id(flag_id, env_id)
+    key = _allocation_key(brand)
+    alloc_id = _allocation_id(flag_id, env_id, key)
     _call("PUT", f"/feature-flags/{flag_id}/environments/{env_id}/allocations", {"data": [{
         "type": "allocations", "attributes": {
             **({"id": alloc_id} if alloc_id else {}),
-            "key": ALLOCATION_KEY, "name": f"{TARGET_BRAND.upper()} express-pay canary",
+            "key": key, "name": f"{brand.upper()} express-pay canary",
             "type": "FEATURE_GATE",
             "targeting_rules": [{"conditions": [
-                {"attribute": "brand", "operator": "ONE_OF", "value": [TARGET_BRAND]}]}],
+                {"attribute": "brand", "operator": "ONE_OF", "value": [brand]}]}],
             "variant_weights": [{"variant_id": variants["on"], "value": pct},
                                 {"variant_id": variants["off"], "value": 100.0 - pct}]}}]})
-    log.info("%s rollout on brand=%s → %.0f%%", FLAG_KEY, TARGET_BRAND, pct)
+    log.info("%s rollout on brand=%s → %.0f%%", FLAG_KEY, brand, pct)
 
 
 # ---------------------------------------------------------------------------
@@ -331,11 +342,13 @@ def run_canary(flag_id: str, env_id: str, variants: dict) -> None:
         time.sleep(POLL_SEC)
 
 
-def _desired() -> float:
+def _desired() -> tuple:
+    """(brand, rollout %) the simulator wants on the real flag right now."""
     try:
-        return float(json.loads(STATE_FILE.read_text()).get("flag_rollout_pct", 0) or 0)
+        state = json.loads(STATE_FILE.read_text())
+        return str(state.get("brand") or TARGET_BRAND), float(state.get("flag_rollout_pct", 0) or 0)
     except (OSError, ValueError):
-        return 0.0
+        return TARGET_BRAND, 0.0
 
 
 def main() -> None:
@@ -367,13 +380,13 @@ def main() -> None:
         LIVE_FILE.unlink()
     except OSError:
         pass
-    log.info("scripted mode: %s follows the simulator's rollout on brand=%s", FLAG_KEY, TARGET_BRAND)
+    log.info("scripted mode: %s follows the simulator's rollout and brand", FLAG_KEY)
     applied = None
     while True:
         want = _desired()
         if want != applied:
             try:
-                set_rollout(flag_id, env_id, want, variants)
+                set_rollout(flag_id, env_id, want[1], variants, brand=want[0])
                 applied = want
             except RuntimeError as e:
                 log.error("rollout update failed: %s", e)

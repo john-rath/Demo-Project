@@ -29,6 +29,23 @@ Nothing waits on a timer. With `DD_DEMO_INCIDENT_MODE=manual` in `.env`
 - Run `make incident NAME=express-pay` (or `stale-inventory`, `card-testing`).
 
 The incident starts on the next simulator tick (≤15s) and runs about 9 minutes.
+`make incident NAME=express-pay BRAND=soma` runs the Express Pay regression on
+another brand (no `BRAND` means LOFT).
+
+**Rotating Express Pay regression.** The same root cause (express-pay
+authorization timing out in `payment-orchestrator`) also fires on its own, on a
+different brand every 20 minutes on the clock (:00, :20, :40): LOFT, Ann Taylor,
+WHBM, Soma, Lane Bryant, then around again. Talbots and Chico's are left out
+because they own the other two incidents. Each run is one brand only: the real
+flag's targeting rule moves to that brand, so the P1 monitor, Bits
+investigation, workflow run, RUM and APM all show that brand. `/_demo` shows the
+next brand and time. A slot is skipped if another run is still going when it
+opens. Pause or resume without a restart with `make express-pay-rotation
+STATE=off|on`; set `RETAIL_EXPRESS_PAY_ROTATION=` (empty) in `.env` to turn it
+off for good, or `RETAIL_EXPRESS_PAY_INTERVAL_MIN` to change the spacing. Each
+run opens a Bits investigation (about 3 an hour), so pause it when the tenant
+is left unattended. The rollback is on the incident's timer, as in the LOFT
+run.
 While it runs, shopper traffic shifts toward the affected brand, so real RUM
 sessions show it within a minute or two. `DD_DEMO_INCIDENT_MODE=auto` (the
 default) restores the random timers below, for a tenant left running unattended.

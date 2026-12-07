@@ -381,6 +381,131 @@ def test_trigger_during_active_incident_is_consumed_not_queued(engine, tmp_path,
     assert plugin._active_tick == 1 and not (tmp_path / "trigger-express-pay").exists()
 
 
+ROTATION = "loft,ann-taylor,whbm,soma,lane-bryant"
+
+
+def _rotating_plugin(tmp_path, monkeypatch, rotation=ROTATION):
+    """The express-pay plugin with a rotation, a fake clock and its state in tmp_path."""
+    from dd_demo_toolkit.simulator import plugins as plugin_base
+
+    monkeypatch.setenv("DD_DEMO_INCIDENT_MODE", "manual")
+    monkeypatch.setenv("RETAIL_EXPRESS_PAY_ROTATION", rotation)
+    monkeypatch.setenv("RETAIL_EXPRESS_PAY_INTERVAL_MIN", "20")
+    monkeypatch.setattr(plugin_base, "CASCADE_STATE_DIR", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("retail_express_pay_rotation", PLUGIN_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "CASCADE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(module, "CHECKOUT_STATE_FILE", str(tmp_path / "retail-checkout.json"))
+    plugin = module.ExpressPayFlagRegression()
+    clock = {"t": 0.0}
+    plugin._now = lambda: clock["t"]
+    return plugin, clock
+
+
+SLOT = 20 * 60
+BASE = 1_800_000_000 // SLOT * SLOT  # a slot boundary
+
+
+def test_rotation_fires_on_the_clock_on_each_brand_in_turn(engine, tmp_path, monkeypatch):
+    """The user's ask (2026-12-07): the same express-pay regression recurs on a
+    different brand every 20 minutes, in succession, with nobody triggering it."""
+    plugin, clock = _rotating_plugin(tmp_path, monkeypatch)
+    brands = ROTATION.split(",")
+    started = []
+    for n in range(6):
+        clock["t"] = BASE + n * SLOT - 30  # just before the slot: nothing yet
+        plugin.on_tick(0, engine.fleet, engine)
+        assert plugin._active_tick is None, "started before its slot"
+        for k in range(plugin.EVENT_TICKS + 2):  # the run, 15s ticks, all inside one slot
+            clock["t"] = BASE + n * SLOT + 15 * k
+            plugin.on_tick(k, engine.fleet, engine)
+            if k == 0:
+                assert plugin._active_tick == 0, f"slot {n} did not start on the clock"
+                started.append(plugin._target)
+        assert plugin._active_tick is None, "the run outlived its slot"
+    slot0 = BASE // SLOT
+    assert started == [brands[(slot0 + n) % len(brands)] for n in range(6)]
+    assert set(started) == set(brands), "every brand gets its turn"
+
+
+def test_rotation_runs_once_per_slot_and_never_off_the_clock(engine, tmp_path, monkeypatch):
+    plugin, clock = _rotating_plugin(tmp_path, monkeypatch)
+    # A (re)start 7 minutes into a slot waits for the next slot instead of firing late.
+    clock["t"] = BASE + 7 * 60
+    for _ in range(5):
+        plugin.on_tick(0, engine.fleet, engine)
+    assert plugin._active_tick is None
+    # A manual run still going when the next slot opens: that slot is skipped, not queued.
+    (tmp_path / "trigger-express-pay").write_text("")
+    plugin.on_tick(0, engine.fleet, engine)
+    assert plugin._target == "loft", "an unnamed trigger defaults to LOFT"
+    clock["t"] = BASE + SLOT + 10
+    plugin.on_tick(1, engine.fleet, engine)
+    assert plugin._active_tick == 1, "the running incident restarted"
+    plugin._active_tick = None  # it ends inside the grace window
+    clock["t"] = BASE + SLOT + 40
+    plugin.on_tick(2, engine.fleet, engine)
+    assert plugin._active_tick is None, "a busy slot was replayed back to back"
+
+
+def test_rotation_pauses_with_the_off_file_and_with_an_empty_list(engine, tmp_path, monkeypatch):
+    plugin, clock = _rotating_plugin(tmp_path, monkeypatch)
+    (tmp_path / "express-pay-rotation-off").touch()
+    clock["t"] = BASE + 5
+    plugin.on_tick(0, engine.fleet, engine)
+    assert plugin._active_tick is None
+    (tmp_path / "express-pay-rotation-off").unlink()
+    plugin.on_tick(1, engine.fleet, engine)
+    assert plugin._active_tick == 0, "resumed inside the same slot's grace window"
+
+    plugin, clock = _rotating_plugin(tmp_path, monkeypatch, rotation="")
+    clock["t"] = BASE + 5
+    for _ in range(3):
+        plugin.on_tick(0, engine.fleet, engine)
+    assert plugin._active_tick is None
+
+
+def test_manual_trigger_can_name_its_brand(engine, tmp_path, monkeypatch):
+    plugin, clock = _rotating_plugin(tmp_path, monkeypatch, rotation="")
+    clock["t"] = BASE + 7 * 60
+    (tmp_path / "trigger-express-pay").write_text("soma\n")
+    plugin.on_tick(0, engine.fleet, engine)
+    assert plugin._active_tick == 0 and plugin._target == "soma"
+    assert not (tmp_path / "trigger-express-pay").exists()
+
+
+def test_rotated_incident_lands_on_its_brand_only(engine, tmp_path, monkeypatch):
+    """Keep brands separate: a Soma run moves Soma's web checkout, flag and app
+    errors, and the storefront's state file names Soma; LOFT stays at baseline."""
+    import json
+
+    plugin, clock = _rotating_plugin(tmp_path, monkeypatch, rotation="soma")
+    clock["t"] = BASE + 5
+    samples = []
+    for tick in range(plugin.EVENT_TICKS + 2):
+        plugin.on_tick(tick, engine.fleet, engine)
+        for device in engine.fleet:
+            engine._update_device(device)
+        state = engine.incident_state.get("retail_express_pay_flag")
+        samples.append((state["phase"] if state else "normal", dict(state or {}), _snapshot(engine)))
+        if state and state["phase"] == "revenue_impact":
+            payload = json.loads((tmp_path / "retail-checkout.json").read_text())
+            assert payload["brand"] == "soma" and payload["flag_rollout_pct"] == 50
+            assert payload["rotation"]["enabled"] and payload["rotation"]["next_brand"] == "soma"
+    peak = [(s, snap) for phase, s, snap in samples if phase == "revenue_impact"]
+    assert peak
+    for state, snap in peak:
+        assert state["brand"] == "soma"
+        assert snap[("soma", "flag")] == 50 and snap[("loft", "flag")] == 0
+    soma = sum(_fail_rate(snap[("soma", "web_storefront")]) for _s, snap in peak) / len(peak)
+    loft = {"orders": 0.0, "failures": 0.0}
+    for _s, snap in peak:
+        loft["orders"] += snap[("loft", "web_storefront")]["orders"]
+        loft["failures"] += snap[("loft", "web_storefront")]["failures"]
+    assert soma > 0.2 and _fail_rate(loft) < 0.05
+
+
 def _flag_controller():
     path = Path(__file__).parent.parent / "docker" / "knitwell_storefront" / "flag_controller.py"
     spec = importlib.util.spec_from_file_location("retail_flag_controller", path)
@@ -417,6 +542,30 @@ def test_flag_controller_updates_rollout_the_way_the_api_requires(monkeypatch):
         "attribute": "brand", "operator": "ONE_OF", "value": ["loft"]}
     weights = {w["variant_id"]: w["value"] for w in attrs["variant_weights"]}
     assert weights == {"uuid-on": 35.0, "uuid-off": 65.0}
+
+
+def test_flag_controller_moves_the_rule_to_the_rotated_brand(monkeypatch, tmp_path):
+    """Rotation: the real flag's one rule follows the incident's brand. A new
+    brand's rule is created fresh (no stale id), replacing LOFT's."""
+    import json
+
+    fc = _flag_controller()
+    calls = []
+    flag = {"data": {"id": "flag-1", "attributes": {
+        "variants": [{"key": "on", "id": "uuid-on"}, {"key": "off", "id": "uuid-off"}],
+        "feature_flag_environments": [{"environment_id": "env-1", "allocations": [
+            {"key": fc.ALLOCATION_KEY, "id": "alloc-loft"}]}]}}}
+    monkeypatch.setattr(fc, "_call", lambda m, p, b=None: calls.append((m, p, b)) or (flag if m == "GET" else {}))
+    monkeypatch.setattr(fc, "STATE_FILE", tmp_path / "retail-checkout.json")
+    (tmp_path / "retail-checkout.json").write_text(json.dumps({"brand": "soma", "flag_rollout_pct": 25}))
+    assert fc._desired() == ("soma", 25.0)
+
+    fc.set_rollout("flag-1", "env-1", 25, {"on": "uuid-on", "off": "uuid-off"}, brand="soma")
+    (alloc,) = calls[-1][2]["data"]
+    attrs = alloc["attributes"]
+    assert attrs["key"] == "soma-express-pay-canary" and "id" not in attrs
+    assert attrs["targeting_rules"][0]["conditions"][0]["value"] == ["soma"]
+    assert attrs["name"] == "SOMA express-pay canary"
 
 
 def test_flag_controller_provisioning_is_idempotent(monkeypatch):

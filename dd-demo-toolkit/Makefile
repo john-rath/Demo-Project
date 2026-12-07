@@ -110,7 +110,7 @@ _LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_R
         retail-synthetics-pause-browser retail-synthetics-resume-browser \
         rum-create rum-delete rum-provision ccm-generate ccm-upload \
         logs-payment-processor \
-        logs-experiment incident \
+        logs-experiment incident express-pay-rotation \
         clean-orphans clean-all \
         ui ui-install doctor _preflight _ui-docker-refresh test validate-live
 
@@ -397,10 +397,17 @@ logs-payment-processor: ## Tail logs from the authorization DB worker
 logs-experiment: ## Tail logs from the continuous EY LLM Obs experiment runner
 	$(COMPOSE) logs -f llm-experiment
 
-incident: ## Fire an incident NOW, e.g. `make incident NAME=express-pay` (retail: express-pay | stale-inventory | card-testing)
-	@test -n "$(NAME)" || { echo "usage: make incident NAME=<trigger-key>"; exit 2; }
-	docker exec dd-demo-simulator touch /cascade-state/trigger-$(NAME)
-	@echo "Triggered '$(NAME)' — starts on the next simulator tick (≤15s)."
+incident: ## Fire an incident NOW, e.g. `make incident NAME=express-pay [BRAND=soma]` (retail: express-pay | stale-inventory | card-testing)
+	@test -n "$(NAME)" || { echo "usage: make incident NAME=<trigger-key> [BRAND=<brand slug>]"; exit 2; }
+	docker exec dd-demo-simulator sh -c 'printf "%s" "$(BRAND)" > /cascade-state/trigger-$(NAME)'
+	@echo "Triggered '$(NAME)'$(if $(BRAND), on $(BRAND),) — starts on the next simulator tick (≤15s)."
+
+express-pay-rotation: ## Pause or resume the rotating express-pay incident: `make express-pay-rotation STATE=off|on` (no restart)
+	@case "$(STATE)" in \
+	  off) docker exec dd-demo-simulator touch /cascade-state/express-pay-rotation-off && echo "Express-pay rotation paused." ;; \
+	  on) docker exec dd-demo-simulator rm -f /cascade-state/express-pay-rotation-off && echo "Express-pay rotation resumed (next slot on the clock)." ;; \
+	  *) echo "usage: make express-pay-rotation STATE=off|on"; exit 2 ;; \
+	esac
 
 ## -- Cleanup -----------------------------------------------------------------
 

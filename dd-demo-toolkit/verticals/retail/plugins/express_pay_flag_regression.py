@@ -1,5 +1,6 @@
 """
-Retail — Express-Pay v2 Feature-Flag Rollout → LOFT Web Checkout Regression.
+Retail — Express-Pay v2 Feature-Flag Rollout → Web Checkout Regression on one
+brand (LOFT on demand; rotates across brands when RETAIL_EXPRESS_PAY_ROTATION is set).
 
 The "one incident, many lenses" story for the multi-brand retail vertical. A
 feature flag (`express-pay-v2`) starts rolling the new express-pay checkout to
@@ -34,6 +35,17 @@ its script:
     (rollback_reason = "incident-timeline") so a demo never hangs.
 Without a fresh live file (tests, local runs) the scripted timeline above runs.
 
+Rotation (RETAIL_EXPRESS_PAY_ROTATION, a comma list of brand slugs): the same
+regression (express-pay authorization timing out in payment-orchestrator) fires
+on the next brand in the list every RETAIL_EXPRESS_PAY_INTERVAL_MIN minutes
+(default 20), on the clock (:00, :20, :40), so it recurs across brands without
+anyone triggering it. A slot is skipped if another run is still going at its
+start, and a restart mid-slot waits for the next one. The file
+/cascade-state/express-pay-rotation-off pauses it without a restart. One
+incident runs at a time, on one brand, so each run stays its own brand's story.
+A manual trigger can name its brand (the trigger file's content); empty means
+LOFT. Canary mode (Datadog-driven) is LOFT only.
+
 This is the vertical's only plugin, so STYLE_GUIDE §9.3 bifurcation holds by
 construction:
 
@@ -67,18 +79,35 @@ CASCADE_STATE_DIR = "/cascade-state"
 CHECKOUT_STATE_FILE = os.path.join(CASCADE_STATE_DIR, "retail-checkout.json")
 LIVE_FLAG_FILE = os.path.join(CASCADE_STATE_DIR, "retail-flag-live.json")
 LIVE_FLAG_MAX_AGE_SEC = 60
-TARGET_BRAND = "loft"
+TARGET_BRAND = "loft"  # manual triggers without a brand, auto timer, canary mode
 TARGET_CHANNEL = "web_storefront"
 STOREFRONT_TYPES = ("web_storefront", "mobile_app")
+BRANDS = ("ann-taylor", "loft", "talbots", "chicos", "whbm", "soma", "lane-bryant", "haven-well-within")
+ROTATION_OFF_FILE = "express-pay-rotation-off"
+# Start a rotation slot only this soon after it opens, so a restart at :27
+# waits for :40 instead of firing off the clock.
+ROTATION_GRACE_SEC = 90
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, value))
 
 
+def _rotation() -> List[str]:
+    raw = os.getenv("RETAIL_EXPRESS_PAY_ROTATION", "")
+    return [b for b in (s.strip() for s in raw.split(",")) if b in BRANDS]
+
+
+def _rotation_interval_sec() -> int:
+    try:
+        return max(60, int(float(os.getenv("RETAIL_EXPRESS_PAY_INTERVAL_MIN", "20")) * 60))
+    except ValueError:
+        return 20 * 60
+
+
 class ExpressPayFlagRegression(IncidentPlugin):
     """Flag rollout on one brand's web checkout → checkout failures → lost
-    conversion and orders → rollback, isolated to brand:loft web."""
+    conversion and orders → rollback, isolated to one brand's web storefront."""
 
     FLAG_RAMP_TICKS = 8
     CHECKOUT_ERRORS_TICKS = 8
@@ -132,13 +161,18 @@ class ExpressPayFlagRegression(IncidentPlugin):
         self._live: Optional[Dict[str, Any]] = None
         self._extra_ticks = 0
         self._rollback_reason: Optional[str] = None
+        self._target = TARGET_BRAND
+        self._rotation_slot: Optional[int] = None
         logger.info(
             "Retail express-pay flag cascade initialized. First event in ~%ds",
             self._ticks_until_next * 15,
         )
+        if _rotation():
+            logger.info("Express-pay rotation on: %s, every %d min",
+                        ", ".join(_rotation()), _rotation_interval_sec() // 60)
 
     def get_incident_name(self) -> str:
-        return "Retail: Express-Pay v2 Flag Rollout → LOFT Web Checkout Regression"
+        return "Retail: Express-Pay v2 Flag Rollout → Web Checkout Regression"
 
     def reset(self) -> None:
         self._ticks_until_next = random.randint(4, 8)
@@ -148,6 +182,49 @@ class ExpressPayFlagRegression(IncidentPlugin):
         self._live = None
         self._extra_ticks = 0
         self._rollback_reason = None
+        self._target = TARGET_BRAND
+        self._rotation_slot = None
+
+    @staticmethod
+    def _now() -> float:
+        return time.time()
+
+    def _slot(self) -> int:
+        return int(self._now() // _rotation_interval_sec())
+
+    def _rotation_due(self) -> Optional[str]:
+        """The brand whose rotation slot opens now, once per slot; else None."""
+        brands = _rotation()
+        if not brands or os.path.exists(os.path.join(CASCADE_STATE_DIR, ROTATION_OFF_FILE)):
+            return None
+        interval, now = _rotation_interval_sec(), self._now()
+        slot = int(now // interval)
+        if slot == self._rotation_slot or now - slot * interval > ROTATION_GRACE_SEC:
+            return None
+        self._rotation_slot = slot
+        return brands[slot % len(brands)]
+
+    def _next_rotation(self) -> Dict[str, Any]:
+        brands = _rotation()
+        if not brands or os.path.exists(os.path.join(CASCADE_STATE_DIR, ROTATION_OFF_FILE)):
+            return {"enabled": False}
+        interval = _rotation_interval_sec()
+        slot = self._slot() + 1
+        return {"enabled": True, "every_min": interval // 60, "next_brand": brands[slot % len(brands)],
+                "next_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(slot * interval))}
+
+    @staticmethod
+    def _requested_brand() -> Optional[str]:
+        """Brand named in a pending on-demand trigger (`make incident NAME=express-pay
+        BRAND=soma`); None when the trigger is empty or names an unknown brand."""
+        from dd_demo_toolkit.simulator import plugins as plugin_base
+
+        try:
+            with open(os.path.join(plugin_base.CASCADE_STATE_DIR, f"trigger-{TRIGGER_KEY}")) as f:
+                brand = f.read().strip()
+        except OSError:
+            return None
+        return brand if brand in BRANDS else None
 
     # -- tick entry point ----------------------------------------------
     def on_tick(self, tick_count: int, fleet: List[Any], engine: Any) -> None:
@@ -169,9 +246,9 @@ class ExpressPayFlagRegression(IncidentPlugin):
         phase, phase_tick = self._current_phase()
         intensity = self._intensity(phase, phase_tick)
         self._write_flag(phase, phase_tick)
-        # Only shoppers the flag exposes hit the broken flow, so the blended LOFT
-        # web symptom scales with the live exposure (1.0 at the 50% peak).
-        blended = intensity * min(1.0, self._loft_rollout() / self.PEAK_ROLLOUT_PCT) if self._live else intensity
+        # Only shoppers the flag exposes hit the broken flow, so the blended web
+        # symptom scales with the live exposure (1.0 at the 50% peak).
+        blended = intensity * min(1.0, self._target_rollout() / self.PEAK_ROLLOUT_PCT) if self._live else intensity
 
         if hasattr(engine, "incident_state"):
             if phase == "normal":
@@ -182,7 +259,7 @@ class ExpressPayFlagRegression(IncidentPlugin):
                     "phase_tick": phase_tick,
                     "incident_domain": "checkout-release",
                     "signal_chain_root": "express-pay-v2-flag",
-                    "brand": TARGET_BRAND,
+                    "brand": self._target,
                     "channel": TARGET_CHANNEL,
                     "rollback_reason": self._rollback_reason,
                     "app_impact": {
@@ -222,8 +299,11 @@ class ExpressPayFlagRegression(IncidentPlugin):
     def _advance_clock(self) -> None:
         # On-demand trigger (make incident NAME=express-pay / storefront /_demo). Consumed
         # even while an incident is running so a stale request never lingers.
+        requested = self._requested_brand()
         triggered = self.trigger_requested(TRIGGER_KEY)
         if self._active_tick is not None:
+            if _rotation():
+                self._rotation_slot = self._slot()  # busy at a slot's start: skip that slot
             phase, t = self._current_phase()
             rollback_at = self.FLAG_RAMP_TICKS + self.CHECKOUT_ERRORS_TICKS + self.REVENUE_IMPACT_TICKS
             if self._live and self._live.get("status") == "aborted" and phase in (
@@ -246,12 +326,17 @@ class ExpressPayFlagRegression(IncidentPlugin):
                             self._ticks_until_next * 15 // 60)
         else:
             self._ticks_until_next -= 1
-            auto = self.incidents_auto() and self._ticks_until_next <= 0
-            if triggered or auto:
+            rotated = None if triggered else self._rotation_due()
+            # With a rotation configured it IS the schedule; the random timer stays off.
+            auto = not _rotation() and self.incidents_auto() and self._ticks_until_next <= 0
+            if triggered or rotated or auto:
                 self._active_tick = 0
                 self._extra_ticks = 0
                 self._rollback_reason = None
-                logger.info("RETAIL EXPRESS-PAY CASCADE STARTING (flag rollout on LOFT web) [%s]", "on demand" if triggered else "auto")
+                # Canary mode drives Datadog's LOFT rule only.
+                self._target = TARGET_BRAND if self._live else (requested if triggered else rotated) or TARGET_BRAND
+                logger.info("RETAIL EXPRESS-PAY CASCADE STARTING (flag rollout on %s web) [%s]", self._target,
+                            "on demand" if triggered else "rotation" if rotated else "auto")
 
     def _intensity(self, phase: str, t: int) -> float:
         """0 during the silent flag ramp, rising through checkout_errors, 1 at
@@ -295,33 +380,31 @@ class ExpressPayFlagRegression(IncidentPlugin):
             return None
         return live if live.get("source") == "datadog" else None
 
-    def _loft_rollout(self) -> float:
+    def _target_rollout(self) -> float:
         for r in self._releases:
-            if self._brand(r) == TARGET_BRAND:
+            if self._brand(r) == self._target:
                 return float((self._attr(r, "state") or {}).get(self.FLAG_METRIC, 0.0))
         return 0.0
 
     def _publish_state(self, phase: str, intensity: float) -> None:
         """Share the live phase with the real KnitWell storefront (retail-storefront
         compose profile) via the cascade-state volume, so genuine RUM sessions on
-        LOFT hit express-pay errors at the same moment the simulated metrics do.
+        the incident's brand hit express-pay errors at the same moment the simulated
+        metrics do.
         No-op when the volume isn't mounted (local runs, tests)."""
         if not os.path.isdir(CASCADE_STATE_DIR):
             return
-        rollout = 0.0
-        for r in self._releases:
-            if self._brand(r) == TARGET_BRAND:
-                rollout = (self._attr(r, "state") or {}).get(self.FLAG_METRIC, 0.0)
         payload = {
             "phase": phase,
-            "brand": TARGET_BRAND,
+            "brand": self._target,
             "flag": "express-pay-v2",
-            "flag_rollout_pct": rollout,
-            # Half of LOFT web traffic is on the flag at peak, so express-pay users
+            "flag_rollout_pct": self._target_rollout(),
+            # Half of the brand's web traffic is on the flag at peak, so express-pay users
             # fail at ~2x the blended web failure rate the metrics show.
             "express_pay_fail_rate": round(min(0.9, self.PEAK_FAIL_RATE * intensity * 2), 3),
             "rollback_reason": self._rollback_reason,
             "rollout_source": "datadog-canary" if self._live else "simulator",
+            "rotation": self._next_rotation(),
         }
         tmp = CHECKOUT_STATE_FILE + ".tmp"
         try:
@@ -336,7 +419,7 @@ class ExpressPayFlagRegression(IncidentPlugin):
             # Datadog Feature Flags owns the rollout: report its real exposure.
             rollout = float(self._live.get("exposure_pct", 0) or 0) if phase != "normal" else 0
             for r in self._releases:
-                self._set_state(r, self.FLAG_METRIC, rollout if self._brand(r) == TARGET_BRAND else 0.0)
+                self._set_state(r, self.FLAG_METRIC, rollout if self._brand(r) == self._target else 0.0)
             return
         if phase == "flag_ramp":
             rollout = self.PEAK_ROLLOUT_PCT * (t + 1) / self.FLAG_RAMP_TICKS
@@ -347,8 +430,8 @@ class ExpressPayFlagRegression(IncidentPlugin):
         else:
             rollout = 0
         for r in self._releases:
-            # Only LOFT got the canary; every other brand stays at 0%.
-            value = rollout if self._brand(r) == TARGET_BRAND else 0
+            # Only the incident's brand got the rollout; every other brand stays at 0%.
+            value = rollout if self._brand(r) == self._target else 0
             self._set_state(r, self.FLAG_METRIC, float(5 * round(value / 5)))
 
     def _write_storefronts(self, phase: str, t: int, intensity: float) -> None:
@@ -366,7 +449,7 @@ class ExpressPayFlagRegression(IncidentPlugin):
             base = self.BASELINES.get(dtype)
             if not base:
                 continue
-            hit = dtype == TARGET_CHANNEL and self._brand(d) == TARGET_BRAND
+            hit = dtype == TARGET_CHANNEL and self._brand(d) == self._target
             fail_rate = base["fail_rate"]
             conv, abandon, lcp = base["conv"], base["abandon"], base["lcp"]
             attempts = base["orders"]

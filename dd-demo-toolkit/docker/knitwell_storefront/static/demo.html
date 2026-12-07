@@ -31,8 +31,13 @@ async function refresh() {
   document.getElementById('list').innerHTML = Object.entries(s).map(([k, v]) => {
     const phase = v.phase || 'normal';
     const extra = v.flag_rollout_pct !== undefined ? ` · flag ${v.flag_rollout_pct}%` : '';
+    const brand = v.brand && phase !== 'normal' ? ` · ${v.brand}` : '';
+    const r = v.rotation;
+    const next = r && r.enabled
+      ? `<div class="muted">Rotates every ${r.every_min} min · next: ${r.next_brand} at ${new Date(r.next_at).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})}</div>`
+      : '';
     return `<div class="card"><div><div>${v.title}</div>
-      <span class="phase ${phase === 'normal' ? '' : 'active'}">${phase}${extra}</span></div>
+      <span class="phase ${phase === 'normal' ? '' : 'active'}">${phase}${brand}${extra}</span>${next}</div>
       <button data-key="${k}" ${phase === 'normal' ? '' : 'disabled'}>${phase === 'normal' ? 'Trigger now' : 'Running…'}</button></div>`;
   }).join('');
   document.querySelectorAll('button[data-key]').forEach(b => b.onclick = async () => {
