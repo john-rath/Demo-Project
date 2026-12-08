@@ -79,7 +79,7 @@ def test_default_plan_fits_the_aop_browser_quota_and_covers_every_brand(ms):
         assert (journey in names) != (journey + " (API)" in names)  # exactly one journey kind
         assert f"[Retail] {name} checkout API (standard pay)" in names
     assert ms.EXPRESS_TEST_NAME in names
-    assert len(ms.BRANDS) == 8 and len(tests) == 20
+    assert len(ms.BRANDS) == 8 and len(tests) == 18
 
 
 def test_all_browser_mode_once_the_quota_is_raised(ms):
@@ -200,7 +200,7 @@ def test_cloud_pos_sale_per_pilot_brand(ms):
     """Regression (2026-12-08): the deck's tap-to-pickup story had Synthetics on the
     web checkout only; nothing tested the store register."""
     pos = [t for t in ms.all_test_payloads(PL) if "cloud POS" in t["name"]]
-    assert sorted(_brand(t) for t in pos) == sorted(ms.POS_BRANDS) == ["chicos", "soma", "whbm"]
+    assert [_brand(t) for t in pos] == list(ms.POS_BRANDS) == ["chicos"]  # multi-test quota
     for t in pos:
         brand = _brand(t)
         assert t["type"] == "api" and t["subtype"] == "multi"
@@ -221,11 +221,11 @@ def test_cloud_pos_sale_per_pilot_brand(ms):
 def test_upsert_creates_then_updates_in_place(ms, capsys):
     dd = FakeDatadog()
     first = ms.upsert_tests(dd, ms.all_test_payloads(PL))
-    assert len(first) == 20 and len(dd.tests) == 20
+    assert len(first) == 18 and len(dd.tests) == 18
     second = ms.upsert_tests(dd, ms.all_test_payloads(PL))
     assert second == first  # same public IDs: updated, not duplicated
-    assert len(dd.tests) == 20
-    assert sum(1 for m, _ in dd.calls if m == "PUT") == 20
+    assert len(dd.tests) == 18
+    assert sum(1 for m, _ in dd.calls if m == "PUT") == 18
 
 
 def test_switching_to_all_browser_prunes_the_api_journeys_first(ms):
@@ -262,7 +262,7 @@ def test_delete_only_removes_managed_tests(ms):
                      "tags": ms.TAGS}
     dd.tests[other_session["public_id"]] = other_session
     deleted = ms.delete_tests(dd)
-    assert len(deleted) == 20
+    assert len(deleted) == 18
     assert sorted(dd.tests) == ["62e-mdm-v4h", "zzz-zzz-zzz"]  # same tags, not our name: kept
 
 
@@ -308,7 +308,7 @@ def test_upsert_keeps_going_past_a_rejected_test_then_fails(ms):
     dd = QuotaDatadog()
     with pytest.raises(SystemExit, match="2 test"):
         ms.upsert_tests(dd, ms.all_test_payloads(PL))
-    assert sum(1 for t in dd.tests.values() if t["type"] == "api") == 15  # API tests still deployed
+    assert sum(1 for t in dd.tests.values() if t["type"] == "api") == 13  # API tests still deployed
 
 
 def test_pause_browser_only_touches_our_browser_tests_and_run_skips_paused(ms):
@@ -329,7 +329,7 @@ def test_pause_browser_only_touches_our_browser_tests_and_run_skips_paused(ms):
     paused = ms.set_browser_status(dd, "paused")
     assert len(paused) == 5 and all(dd.tests[p]["type"] == "browser" for p in paused)
     ms.trigger_tests(dd)
-    assert len(dd.triggered) == 15 and not set(dd.triggered) & set(paused)
+    assert len(dd.triggered) == 13 and not set(dd.triggered) & set(paused)
 
 
 

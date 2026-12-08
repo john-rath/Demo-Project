@@ -99,9 +99,12 @@ EXPRESS_PROBES = 3  # fresh-shopper express attempts after the main journey
 BROWSER_TICK_SEC = 300
 API_TICK_SEC = 60
 
-# The cloud POS pilot brands (docker/knitwell_pos POS_PILOT_BRANDS); the other
-# five run the legacy Xstore lanes, which have no HTTP register to test.
-POS_BRANDS = ("chicos", "soma", "whbm")
+# Cloud POS sale tests. Chico's only: the AOP org caps multistep API tests at 5
+# and the four API checkout journeys use the rest (402 "Quota reached for multi
+# tests"). Soma and WHBM also run the cloud POS (docker/knitwell_pos
+# POS_PILOT_BRANDS) and fit here once the quota is raised; the other five run
+# the legacy Xstore lanes, which have no HTTP register to test.
+POS_BRANDS = ("chicos",)
 DEFAULT_POS_URL = "http://retail-pos:8080"
 
 # Clicks Express Pay when the express-pay-v2 flag offers it, else Place order.
@@ -379,7 +382,7 @@ def pos_test_payload(brand: str, pl_id: str, pos_url: str = DEFAULT_POS_URL) -> 
                        {"type": "body", "operator": "validatesJSONPath",
                         "target": {"jsonPath": "$.products[0].sku", "operator": "contains", "targetValue": brand}}]),
          "extractedValues": [
-             {"name": var, "type": "http_body", "field": "", "secure": False,
+             {"name": var, "type": "http_body", "secure": False,
               "parser": {"type": "json_path", "value": f"$.products[0].{field}"}}
              for var, field in (("SKU", "sku"), ("ITEM", "name"), ("PRICE", "price"))]},
         _http_step(f"{name} scan item",
