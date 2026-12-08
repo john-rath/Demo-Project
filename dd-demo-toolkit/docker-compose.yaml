@@ -1107,7 +1107,7 @@ services:
       # Backend: ddtrace (APM + App & API Protection + LLM Observability) to the
       # retail Agent. Only this service runs under ddtrace-run: the flag
       # controller and Bits investigator share the image but don't trace.
-      - DD_SERVICE=knitwell-storefront-api
+      - DD_SERVICE=knitwell-storefront-api   # renamed per brand (<brand>-storefront-api) in storefront.py
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail
@@ -1127,6 +1127,9 @@ services:
       - DD_AI_GUARD_ENABLED=${RETAIL_AI_GUARD_ENABLED:-true}
       - DD_API_KEY=${DD_API_KEY:-}
       - DD_APP_KEY=${DD_APP_KEY:-}
+      # Fabric commerce: checkout -> cart -> OMS -> MongoDB; PDP copy from the PIM.
+      - FABRIC_CART_URL=http://retail-fabric-cart:8080
+      - FABRIC_PIM_URL=http://retail-fabric-pim:8080
     command: ["ddtrace-run", "uvicorn", "storefront:app", "--host", "0.0.0.0", "--port", "8080"]
     depends_on:
       - datadog-agent-retail   # APM, App & API Protection and LLM Obs go through it on 8126
@@ -1173,6 +1176,23 @@ services:
     profiles:
       - retail-storefront
 
+  retail-aap-controller:
+    # Switches the real AAP in-app WAF rule "KnitWell: block card-testing botnet
+    # on checkout" to blocking during the Chico's incident's blocked phase, and
+    # back to monitoring after (Remote Configuration carries it to the tracer).
+    build: {context: ./docker/knitwell_storefront, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-aap-controller
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+    volumes:
+      - cascade-state:/cascade-state:ro   # reads retail-security.json
+    command: ["python", "aap_controller.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
   retail-shopper-traffic:
     # Same Playwright image as rum-traffic-generator; only the script differs.
     build: {context: ./docker/traffic_generator, dockerfile: Dockerfile}
@@ -1215,6 +1235,232 @@ services:
     profiles:
       - retail-storefront
 
+  # ===================================================================
+  # Fabric commerce (KnitWell's headless commerce platform) on MongoDB, the
+  # product-content agent, and the store POS. All ride retail-storefront.
+  #   storefront -> fabric-cart-api -> fabric-oms -> MongoDB (orders)
+  #   product-content-agent -> fabric-pim -> MongoDB (products); PDP reads it
+  #   cloud POS pilot (RUM) and legacy Xstore lanes -> fabric-oms (sales, BOPIS)
+  # MongoDB is watched by datadog-agent-retail (mongo.d, Database Monitoring).
+  # ===================================================================
+  retail-fabric-mongo:
+    image: mongo:7.0
+    container_name: dd-demo-retail-fabric-mongo
+    # Profile every operation slower than 50ms, for DBM query samples.
+    command: ["mongod", "--profile", "1", "--slowms", "50"]
+    environment:
+      # Demo-only credentials on the compose network (not secrets).
+      - MONGO_INITDB_ROOT_USERNAME=knitwell
+      - MONGO_INITDB_ROOT_PASSWORD=knitwell
+    volumes:
+      - ./docker/fabric_commerce/mongo-init:/docker-entrypoint-initdb.d:ro
+      - retail-fabric-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-fabric-cart:
+    build: {context: ./docker/fabric_commerce, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-fabric-cart
+    depends_on:
+      retail-fabric-mongo: {condition: service_healthy}
+    environment:
+      - FABRIC_ROLE=cart
+      - DD_SERVICE=fabric-cart-api
+      - DD_ENV=demo
+      - DD_VERSION=2026.12.0
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog
+      - DD_PYMONGO_SERVICE=fabric-mongodb
+      - DD_DBM_PROPAGATION_MODE=full
+      - DD_LOGS_INJECTION=true
+      - DD_TAGS=team:dd-demo-retail
+      - MONGO_URL=mongodb://knitwell:knitwell@retail-fabric-mongo:27017/?authSource=admin
+      - FABRIC_OMS_URL=http://retail-fabric-oms:8080
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "fabric-cart-api", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail"]}]'
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-fabric-oms:
+    build: {context: ./docker/fabric_commerce, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-fabric-oms
+    depends_on:
+      retail-fabric-mongo: {condition: service_healthy}
+    environment:
+      - FABRIC_ROLE=oms
+      - DD_SERVICE=fabric-oms
+      - DD_ENV=demo
+      - DD_VERSION=2026.12.0
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog
+      - DD_PYMONGO_SERVICE=fabric-mongodb
+      - DD_DBM_PROPAGATION_MODE=full
+      - DD_LOGS_INJECTION=true
+      - DD_TAGS=team:dd-demo-retail
+      - MONGO_URL=mongodb://knitwell:knitwell@retail-fabric-mongo:27017/?authSource=admin
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "fabric-oms", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail"]}]'
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-fabric-pim:
+    build: {context: ./docker/fabric_commerce, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-fabric-pim
+    depends_on:
+      retail-fabric-mongo: {condition: service_healthy}
+    environment:
+      - FABRIC_ROLE=pim
+      - DD_SERVICE=fabric-pim
+      - DD_ENV=demo
+      - DD_VERSION=2026.12.0
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog
+      - DD_PYMONGO_SERVICE=fabric-mongodb
+      - DD_DBM_PROPAGATION_MODE=full
+      - DD_LOGS_INJECTION=true
+      - DD_TAGS=team:dd-demo-retail
+      - MONGO_URL=mongodb://knitwell:knitwell@retail-fabric-mongo:27017/?authSource=admin
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "fabric-pim", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail"]}]'
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-content-agent:
+    # AI-written product descriptions per brand (LLM Observability app
+    # knitwell-content-<brand>), published to the Fabric PIM. On-demand
+    # content-drift incident via /_demo or `make incident NAME=content-drift`.
+    build: {context: ./docker/fabric_commerce, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-content-agent
+    depends_on:
+      - retail-fabric-pim
+      - datadog-agent-retail
+    environment:
+      - DD_SERVICE=product-content-agent
+      - DD_ENV=demo
+      - DD_VERSION=2026.12.0
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog
+      - DD_LOGS_INJECTION=true
+      - DD_TAGS=team:dd-demo-retail
+      - DD_LLMOBS_ENABLED=true
+      - DD_LLMOBS_ML_APP=knitwell-content-loft
+      - DD_LLMOBS_AGENTLESS_ENABLED=false   # via the Agent's EVP proxy
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      # Supplier spec pages are screened by AI Guard (same keys as the storefront).
+      - DD_AI_GUARD_ENABLED=${RETAIL_AI_GUARD_ENABLED:-true}
+      - FABRIC_PIM_URL=http://retail-fabric-pim:8080
+      - CONTENT_INTERVAL_SEC=10
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "product-content-agent", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail", "incident_domain:ai-content"]}]'
+    volumes:
+      - cascade-state:/cascade-state   # rw: consumes trigger-content-drift, publishes retail-content.json
+    command: ["ddtrace-run", "python", "content_agent.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-content-experiment:
+    # Offline LLM Obs Experiments for the product descriptions: 3 models x 2
+    # prompt versions, scored by the same evaluators as production.
+    build: {context: ./data_obs/llm_experiments, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-content-experiment
+    environment:
+      - PYTHONUNBUFFERED=1
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_SERVICE=knitwell-content-experiment
+      - DD_ENV=demo
+      - DD_VERSION=1.0.0
+      - EXPERIMENT_INTERVAL_SEC=3600
+      - PYTHONPATH=/app/content
+    volumes:
+      - ./data_obs/llm_experiments/product_description_experiment.py:/app/product_description_experiment.py:ro
+      - ./docker/fabric_commerce/catalog.py:/app/content/catalog.py:ro
+      - ./docker/fabric_commerce/content_lib.py:/app/content/content_lib.py:ro
+    command: ["python", "product_description_experiment.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-pos:
+    # Cloud POS pilot: RUM-instrumented register at /pos/<brand>/<lane> and the
+    # endless-aisle kiosk at /kiosk/<brand> (http://localhost:8811).
+    build: {context: ./docker/knitwell_pos, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-pos
+    ports:
+      - "8811:8080"
+    depends_on:
+      - retail-fabric-oms
+      - retail-fabric-pim
+    environment:
+      - DD_RUM_APPLICATION_ID=${DD_POS_RUM_APPLICATION_ID:-}
+      - DD_CLIENT_TOKEN=${DD_CLIENT_TOKEN:-}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_RUM_SERVICE=knitwell-store-pos
+      - DD_SERVICE=knitwell-cloud-pos   # renamed per brand (<brand>-cloud-pos) in pos.py
+      - DD_ENV=demo
+      - DD_VERSION=2026.12.0
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog
+      - DD_LOGS_INJECTION=true
+      - DD_TAGS=team:dd-demo-retail
+      - POS_PILOT_BRANDS=${RETAIL_POS_PILOT_BRANDS:-chicos,soma,whbm}
+    labels:
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "knitwell-cloud-pos", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail"]}]'
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-xstore-lanes:
+    # Legacy Xstore registers at every non-pilot brand's store (no RUM).
+    build: {context: ./docker/knitwell_pos, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-xstore-lanes
+    depends_on:
+      - retail-fabric-oms
+      - retail-fabric-pim
+    environment:
+      - DD_SERVICE=xstore-pos
+      - DD_ENV=demo
+      - DD_VERSION=19.0.2
+      - DD_AGENT_HOST=datadog-agent-retail
+      - DD_TRACE_PROPAGATION_STYLE=tracecontext,datadog
+      - DD_TAGS=team:dd-demo-retail
+      - POS_PILOT_BRANDS=${RETAIL_POS_PILOT_BRANDS:-chicos,soma,whbm}
+    command: ["ddtrace-run", "python", "xstore_lanes.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-cashier-traffic:
+    # Store associates on the cloud POS (same Playwright image as the shoppers).
+    build: {context: ./docker/traffic_generator, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-cashier-traffic
+    depends_on:
+      retail-pos: {condition: service_started}
+    environment:
+      - POS_URL=http://retail-pos:8080
+      - CASHIER_WORKERS=2
+      - POS_PILOT_BRANDS=${RETAIL_POS_PILOT_BRANDS:-chicos,soma,whbm}
+    volumes:
+      - ./docker/knitwell_pos/cashier.py:/app/cashier.py:ro
+    command: ["python", "cashier.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
   # Shared Datadog Agent for the retail vertical (rides retail-storefront so it
   # always runs with the storefront). Two jobs:
   #   * APM + App & API Protection receiver for the ddtrace-instrumented
@@ -1251,6 +1497,7 @@ services:
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
       - ./docker/datadog/retail/conf.d/postgres.d:/etc/datadog-agent/conf.d/postgres.d:ro
+      - ./docker/datadog/retail/conf.d/mongo.d:/etc/datadog-agent/conf.d/mongo.d:ro
     restart: unless-stopped
     profiles:
       - retail-storefront
@@ -1372,6 +1619,7 @@ networks:
 volumes:
   sensing-pgdata: {}
   retail-warehouse-data: {}
+  retail-fabric-mongo-data: {}
   # Ephemeral volume shared between simulator and authorization-db-worker.
   # The cascade plugin writes the current phase here; the db-worker reads it
   # to choose normal vs. degraded query patterns.

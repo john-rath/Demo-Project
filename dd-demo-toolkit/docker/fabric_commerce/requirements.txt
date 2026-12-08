@@ -1,0 +1,6 @@
+fastapi==0.115.6
+uvicorn==0.34.0
+httpx==0.28.1
+pymongo==4.10.1
+# APM, logs correlation and LLM Observability (same version as the storefront).
+ddtrace==4.16.5

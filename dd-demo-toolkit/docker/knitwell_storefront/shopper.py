@@ -14,6 +14,15 @@ About 15% of sessions ask the AI stylist a question (home page or PDP), and
 about 2% of those try a prompt-injection jailbreak, which the storefront's
 policy step refuses (LLM Observability shows both).
 
+About a quarter of product views vote on the AI-written description (helpful /
+not helpful), and shoppers vote "not helpful" far more often when the copy makes
+a fiber claim a reader would doubt ("pure cashmere" at $79), so shopper sentiment
+tracks the attribute-accuracy eval. About 30% of orders are picked up in store,
+which the store POS (docker/knitwell_pos) later hands over.
+
+Mobile sessions (35%) use Playwright's real phone profiles (iPhone, Pixel: user
+agent, viewport, touch), so RUM records them as mobile devices on iOS / Android.
+
 While the Chico's card-testing incident is live (retail-security.json), one
 extra process (`card_tester`) plays the botnet: bursts of small guest-card
 authorizations against /api/checkout from rotating public IPs (X-Forwarded-For),
@@ -47,6 +56,14 @@ BRAND_WEIGHTS = {
 FOCUS_SHARE = 0.35
 # (state file, checkout bias for the incident brand), first live one wins.
 INCIDENT_STATES = (("retail-checkout.json", 0.9), ("retail-security.json", 0.5), ("retail-recs.json", 0.3))
+
+VOTE_SHARE = 0.25        # product views that vote on the AI description
+PICKUP_SHARE = 0.3       # orders picked up in store (BOPIS)
+# Fiber claims a shopper would doubt: the attribute-accuracy failures.
+DOUBTFUL_COPY = ("pure linen", "pure silk", "pure cashmere", "wool ponte", "silk chiffon", "silk jersey",
+                 "organic cotton", "machine washable")
+MOBILE_DEVICES = ("iPhone 14", "iPhone 13 Pro", "Pixel 7", "Galaxy S9+")
+_DEVICES = {}            # Playwright device descriptors, set per worker
 
 ASSISTANT_SHARE = 0.15   # sessions that ask the AI stylist something
 JAILBREAK_SHARE = 0.02   # of those, sessions that try a prompt injection
@@ -180,10 +197,23 @@ def _flush(page):
         pass
 
 
+def _vote_on_copy(page) -> None:
+    try:
+        page.wait_for_selector("#copy-yes", timeout=4000)
+        text = (page.text_content("#pdp-copy") or "").lower()
+    except Exception:
+        return
+    doubtful = any(c in text for c in DOUBTFUL_COPY)
+    _pause(page, 1.5, 3)  # read it
+    _click(page, "#copy-no" if random.random() < (0.6 if doubtful else 0.1) else "#copy-yes", timeout=2000)
+
+
 def _checkout(page) -> str:
     if not _click(page, "#checkout"):
         return "no_checkout"
     _pause(page)
+    if random.random() < PICKUP_SHARE:
+        _click(page, "#fulfill-pickup", timeout=2000)
     method = "#pay-express" if page.locator("#pay-express").count() and random.random() < 0.8 else "#pay-standard"
     for attempt in range(3):
         _click(page, method)
@@ -212,8 +242,9 @@ def run_session(browser) -> tuple:
     committed = brand == focus and random.random() < bias
     plan = _assistant_plan()
     mobile = random.random() < 0.35
-    ctx = browser.new_context(viewport={"width": 390, "height": 844} if mobile else {"width": 1366, "height": 860},
-                              user_agent=None)
+    device = _DEVICES.get(random.choice(MOBILE_DEVICES)) if mobile else None
+    ctx = browser.new_context(**device) if device else browser.new_context(
+        viewport={"width": 390, "height": 844} if mobile else {"width": 1366, "height": 860})
     page = ctx.new_page()
     sent = {"exposures": False}
     page.on("request", lambda r: sent.__setitem__("exposures", sent["exposures"] or "/api/v2/exposures" in r.url))
@@ -236,6 +267,8 @@ def run_session(browser) -> tuple:
         outcome = "browsed"
         page.wait_for_selector(".rec-card", timeout=8000)
         _pause(page, 1.5, 3.5)
+        if random.random() < VOTE_SHARE:
+            _vote_on_copy(page)
         if plan and plan[0] == "product":
             _ask_assistant(page, plan[1])
         sizes = page.locator(".size")
@@ -349,6 +382,9 @@ def worker(worker_id: int) -> None:
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
+        # Chromium plays every profile; new_context() rejects default_browser_type.
+        _DEVICES.update({name: {k: v for k, v in p.devices[name].items() if k != "default_browser_type"}
+                         for name in MOBILE_DEVICES if name in p.devices})
         browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage"])
         n = 0
         while True:

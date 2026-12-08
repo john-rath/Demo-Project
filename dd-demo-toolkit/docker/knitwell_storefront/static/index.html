@@ -22,16 +22,19 @@
         console.warn('[storefront] RUM not configured; set DD_RUM_APPLICATION_ID and DD_CLIENT_TOKEN');
         return;
       }
+      // Each brand's site is its own RUM service (chicos-storefront, ...).
+      var b = location.pathname.split('/')[1] || 'loft';
+      var service = c.brandService && /^[a-z-]+$/.test(b) ? b + '-storefront' : c.service;
       window.DD_RUM.init({
         applicationId: c.applicationId, clientToken: c.clientToken, site: c.site,
-        service: c.service, env: c.env, version: c.version,
+        service: service, env: c.env, version: c.version,
         sessionSampleRate: 100, sessionReplaySampleRate: 100,
         // W3C traceparent on the traced API calls (TRACED_PATHS in
         // storefront.py), so each RUM resource links to its backend trace.
         traceSampleRate: 100,
         allowedTracingUrls: [{
           match: function (url) {
-            return /^\/api\/(checkout|recs|assistant)$/.test(new URL(url, location.href).pathname);
+            return /^\/api\/(checkout|recs|assistant|product|product\/feedback)$/.test(new URL(url, location.href).pathname);
           },
           propagatorTypes: ['tracecontext']
         }],
@@ -232,7 +235,8 @@ async function render() {
       <div class="muted">${b.name} · ${cat}</div><h2>${p.name}</h2><div class="price">$${p.price}</div>
       <div class="sizes" id="size-select">${SIZES.map(s => `<button class="size" data-size="${s}">${s}</button>`).join('')}</div>
       <button class="btn" id="add-to-cart">Add to bag</button>
-      <p class="muted">Free shipping over $75 · Free returns in-store</p></div></div>
+      <p class="muted">Free shipping over $75 · Free returns in-store</p>
+      <div id="pdp-copy" class="muted" style="margin-top:18px;line-height:1.55"></div></div></div>
       <h3 style="margin-top:40px;font-weight:normal">Complete the look <span class="muted">· picked for you by AI</span></h3>
       <div class="grid" id="recs"><div class="muted">Finding pieces that go with this…</div></div>`;
     let size = null;
@@ -245,6 +249,7 @@ async function render() {
       go(`/${brand}/cart`);
     };
     loadRecs(brand, p, cat);
+    loadCopy(brand, p);
   } else if (parts[1] === 'cart') {
     view('cart', brand);
     const total = cart.reduce((s, x) => s + x.price, 0);
@@ -261,6 +266,8 @@ async function render() {
     const express = session.flags['express-pay-v2'];
     app.innerHTML = `<h2>Checkout</h2><p class="muted">${cart.length} item(s) · $${total}</p>
       <div id="result"></div>
+      <p class="muted"><label><input type="radio" name="fulfill" id="fulfill-ship" value="ship" checked> Ship to me</label>
+      &nbsp; <label><input type="radio" name="fulfill" id="fulfill-pickup" value="pickup"> Pick up in store, free</label></p>
       ${express ? `<p><button class="btn express" id="pay-express">⚡ Express Pay (one tap)</button></p><p class="muted">or</p>` : ''}
       <p><button class="btn" id="pay-standard">Place order</button></p>`;
     const pay = async (method) => {
@@ -269,10 +276,13 @@ async function render() {
       res.innerHTML = `<div class="banner">Processing…</div>`;
       try {
         const r = await fetch('/api/checkout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ brand, method, total }) });
+          body: JSON.stringify({ brand, method, total, shopper_id: SHOPPER_ID,
+            fulfillment: (document.getElementById('fulfill-pickup') || {}).checked ? 'pickup' : 'ship',
+            items: cart.map(x => ({ sku: x.sku, size: x.size, price: x.price })) }) });
         const data = await r.json();
         if (!data.ok) throw Object.assign(new Error(`${data.error}: ${data.detail}`), { name: data.error });
-        rum(() => window.DD_RUM.addAction('order_completed', { brand, method, value: total, order_id: data.order_id }));
+        rum(() => window.DD_RUM.addAction('order_completed', { brand, method, value: total, order_id: data.order_id,
+          fulfillment: (data.fulfillment || {}).type || 'ship' }));
         cart.length = 0;
         go(`/${brand}/confirmation?order=${data.order_id}`);
       } catch (err) {
@@ -324,6 +334,28 @@ async function loadRecs(brand, p, cat) {
   el.querySelectorAll('.rec-card').forEach(card => card.addEventListener('click', () => {
     rum(() => window.DD_RUM.addAction('rec_click', { brand, sku: card.dataset.sku, in_stock: card.dataset.instock === 'true' }));
   }, true));
+}
+
+// AI-written product description from the Fabric PIM (product-content agent),
+// with a helpful / not helpful vote that becomes an LLM Observability eval.
+async function loadCopy(brand, p) {
+  let data;
+  try { data = await (await fetch(`/api/product?brand=${brand}&sku=${p.sku}`)).json(); } catch (e) { return; }
+  const el = document.getElementById('pdp-copy');
+  if (!el || !data.description) return;
+  rum(() => window.DD_RUM.addAction('description_shown', { brand, sku: p.sku, ai_generated: true,
+    model: data.model, prompt_version: data.prompt_version }));
+  el.innerHTML = `<p style="color:var(--ink);font-size:15px">${data.description}</p>
+    <span class="tag">Written with AI · reviewed by ${BRANDS[brand].name}</span>
+    <span class="muted" style="margin-left:10px">Helpful? <a id="copy-yes">Yes</a> · <a id="copy-no">No</a></span>`;
+  const vote = (v) => async () => {
+    rum(() => window.DD_RUM.addAction('description_feedback', { brand, sku: p.sku, vote: v, model: data.model }));
+    el.querySelector('.muted').textContent = 'Thanks for the feedback.';
+    try { await fetch('/api/product/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ brand, sku: p.sku, vote: v, feedback_token: data.feedback_token, ml_app: data.ml_app }) }); } catch (e) {}
+  };
+  document.getElementById('copy-yes').onclick = vote('helpful');
+  document.getElementById('copy-no').onclick = vote('not_helpful');
 }
 
 // AI shopping assistant (POST /api/assistant): scripted stylist answers,

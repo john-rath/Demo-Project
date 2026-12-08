@@ -397,7 +397,7 @@ logs-payment-processor: ## Tail logs from the authorization DB worker
 logs-experiment: ## Tail logs from the continuous EY LLM Obs experiment runner
 	$(COMPOSE) logs -f llm-experiment
 
-incident: ## Fire an incident NOW, e.g. `make incident NAME=express-pay [BRAND=soma]` (retail: express-pay | stale-inventory | card-testing)
+incident: ## Fire an incident NOW, e.g. `make incident NAME=express-pay [BRAND=soma]` (retail: express-pay | stale-inventory | card-testing | content-drift)
 	@test -n "$(NAME)" || { echo "usage: make incident NAME=<trigger-key> [BRAND=<brand slug>]"; exit 2; }
 	docker exec dd-demo-simulator sh -c 'printf "%s" "$(BRAND)" > /cascade-state/trigger-$(NAME)'
 	@echo "Triggered '$(NAME)'$(if $(BRAND), on $(BRAND),) — starts on the next simulator tick (≤15s)."

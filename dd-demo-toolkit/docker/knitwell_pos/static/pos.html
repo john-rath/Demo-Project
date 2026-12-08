@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KnitWell Cloud POS</title>
+  <script src="/config.js"></script>
+  <!-- Datadog RUM Browser SDK (async loader, v5) with Session Replay. -->
+  <script>
+    (function (h, o, u, n, d) {
+      h = h[d] = h[d] || { q: [], onReady: function (c) { h.q.push(c); } };
+      d = o.createElement(u); d.async = 1;
+      d.src = 'https://www.datadoghq-browser-agent.com/' + ((window.POS_CONFIG && window.POS_CONFIG.cdnRegion) || 'us1') + '/v5/datadog-rum.js';
+      n = o.getElementsByTagName(u)[0]; n.parentNode.insertBefore(d, n);
+    })(window, document, 'script', 0, 'DD_RUM');
+    window.DD_RUM.onReady(function () {
+      var c = window.POS_CONFIG || {};
+      if (!c.applicationId || !c.clientToken) { console.warn('[pos] RUM not configured'); return; }
+      window.DD_RUM.init({
+        applicationId: c.applicationId, clientToken: c.clientToken, site: c.site,
+        // Each brand's registers are their own RUM service (chicos-store-pos, ...).
+        service: (location.pathname.split('/')[2] || 'knitwell') + '-store-pos', env: c.env, version: c.version,
+        sessionSampleRate: 100, sessionReplaySampleRate: 100, traceSampleRate: 100,
+        // Every register call links to its backend trace (terminal, payments, Fabric OMS).
+        allowedTracingUrls: [{ match: function (url) { return new URL(url, location.href).pathname.indexOf('/api/pos/') === 0; },
+                               propagatorTypes: ['tracecontext'] }],
+        trackUserInteractions: true, trackResources: true, trackLongTasks: true,
+        trackViewsManually: true, defaultPrivacyLevel: 'mask-user-input'
+      });
+    });
+  </script>
+  <style>
+    :root { --ink:#13161b; --muted:#6b7280; --line:#d9dde3; --bg:#eef1f5; --accent:#041E42; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:15px/1.4 system-ui, sans-serif; color:var(--ink); background:var(--bg); }
+    header { display:flex; justify-content:space-between; align-items:center; padding:12px 20px; background:var(--accent); color:#fff; }
+    header b { font-size:18px; letter-spacing:.04em; }
+    .wrap { display:grid; grid-template-columns: 1.4fr 1fr; gap:16px; padding:16px; max-width:1200px; margin:0 auto; }
+    .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:14px; }
+    .tabs { display:flex; gap:8px; margin-bottom:12px; }
+    .tabs a { padding:8px 14px; border-radius:6px; background:#fff; border:1px solid var(--line); cursor:pointer; }
+    .tabs a.on { background:var(--accent); color:#fff; }
+    .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+    .item { border:1px solid var(--line); border-radius:6px; padding:10px; cursor:pointer; background:#fafbfc; font-size:13px; }
+    .btn { display:inline-block; border:0; border-radius:6px; padding:12px 16px; background:var(--accent); color:#fff; cursor:pointer; font-size:15px; margin:4px 4px 0 0; }
+    .btn.alt { background:#fff; color:var(--ink); border:1px solid var(--ink); }
+    table { width:100%; border-collapse:collapse; } td { padding:6px 4px; border-bottom:1px solid var(--line); }
+    .total { font-size:22px; margin:10px 0; }
+    .banner { padding:10px 12px; border-radius:6px; margin-top:10px; }
+    .ok { background:#e3f4e8; color:#1d5b31; } .err { background:#fde2e2; color:#8a1c1c; }
+    .muted { color:var(--muted); font-size:13px; }
+  </style>
+</head>
+<body>
+  <header><b id="title">KnitWell Cloud POS</b><span id="where" class="muted" style="color:#cbd5e1"></span></header>
+  <div class="wrap">
+    <div>
+      <div class="tabs"><a id="tab-sale" data-mode="sale">Sale</a><a id="tab-pickup" data-mode="pickup">Pickups</a>
+        <a id="tab-kiosk" data-mode="kiosk">Endless aisle</a></div>
+      <div class="panel" id="main"></div>
+    </div>
+    <div class="panel" id="side"></div>
+  </div>
+<script>
+const C = window.POS_CONFIG || {};
+const parts = location.pathname.split('/').filter(Boolean);       // /pos/<brand>/<lane> or /kiosk/<brand>
+const KIOSK = parts[0] === 'kiosk';
+const brand = (C.stores || {})[parts[1]] ? parts[1] : 'chicos';
+const store = C.stores[brand];
+const lane = KIOSK ? 'kiosk-1' : (parts[2] || 'lane-1');
+const ASSOCIATE = 'assoc-' + Math.random().toString(36).slice(2, 7);
+let catalog = [], basket = [], mode = KIOSK ? 'kiosk' : 'sale';
+
+function rum(fn) { if (window.DD_RUM) window.DD_RUM.onReady(fn); }
+rum(() => {
+  window.DD_RUM.setGlobalContextProperty('brand', brand);
+  window.DD_RUM.setGlobalContextProperty('channel', KIOSK ? 'kiosk' : 'store');
+  window.DD_RUM.setGlobalContextProperty('store_id', store.store_id);
+  window.DD_RUM.setGlobalContextProperty('pos_lane', lane);
+  window.DD_RUM.setGlobalContextProperty('pos_platform', 'cloud-pos');
+  window.DD_RUM.setUser({ id: `${store.store_id}:${ASSOCIATE}`, name: `${store.name} associate ${ASSOCIATE.slice(6)}` });
+});
+function view(name) { rum(() => window.DD_RUM.startView({ name, context: { brand, store_id: store.store_id } })); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const data = await r.json();
+  if (!r.ok || data.ok === false) throw Object.assign(new Error(`${data.error}: ${data.detail || ''}`), { name: data.error || 'PosError' });
+  return data;
+}
+document.getElementById('title').textContent = `${store.name} · ${KIOSK ? 'Endless aisle kiosk' : 'Cloud POS'}`;
+document.getElementById('where').textContent = `Store ${store.store_id} · ${store.city} · ${lane}`;
+document.querySelectorAll('.tabs a').forEach(a => a.onclick = () => { mode = a.dataset.mode; render(); });
+if (KIOSK) document.querySelector('.tabs').style.display = 'none';
+
+function side() {
+  const total = basket.reduce((s, x) => s + x.price, 0);
+  document.getElementById('side').innerHTML = `<b>${mode === 'kiosk' ? 'Ship-to-home order' : 'Basket'}</b>
+    <table>${basket.map(x => `<tr><td>${x.name}</td><td>$${x.price}</td></tr>`).join('')}</table>
+    <div class="total">Total $${total}</div>
+    ${basket.length ? `<button class="btn" id="tender-card">Card</button><button class="btn" id="tender-wallet">Apple Pay</button>
+      <button class="btn alt" id="tender-gift">Gift card</button>` : '<div class="muted">Scan an item to start</div>'}
+    <div id="result"></div>`;
+  if (!basket.length) return;
+  const pay = (method) => async () => {
+    rum(() => window.DD_RUM.addAction('tender_submitted', { brand, method, value: total, items: basket.length }));
+    view('tender');
+    const res = document.getElementById('result');
+    res.innerHTML = '<div class="banner">Follow the prompts on the terminal…</div>';
+    try {
+      const d = await api('/api/pos/tender', { brand, lane, method, channel: mode === 'kiosk' ? 'kiosk' : 'store',
+        items: basket.map(x => ({ sku: x.sku, price: x.price })) });
+      rum(() => window.DD_RUM.addAction(mode === 'kiosk' ? 'kiosk_order_completed' : 'sale_completed',
+        { brand, method, value: d.total, order_id: d.order_id }));
+      basket = []; view('receipt');
+      document.getElementById('main').innerHTML = `<div class="banner ok">Receipt <b id="receipt-id">${d.order_id}</b> · $${d.total}</div>`;
+      side();
+    } catch (err) {
+      rum(() => window.DD_RUM.addError(err, { brand, method, component: 'payment-terminal' }));
+      res.innerHTML = `<div class="banner err">Card declined at the terminal. Try another tender.</div>`;
+    }
+  };
+  document.getElementById('tender-card').onclick = pay('card');
+  document.getElementById('tender-wallet').onclick = pay('wallet');
+  document.getElementById('tender-gift').onclick = pay('gift_card');
+}
+
+async function render() {
+  document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.dataset.mode === mode));
+  const main = document.getElementById('main');
+  if (mode === 'pickup') {
+    view('pickup');
+    main.innerHTML = '<div class="muted">Loading orders ready for pickup…</div>';
+    let d = { orders: [] };
+    try { d = await api(`/api/pos/pickups?brand=${brand}`); } catch (e) {}
+    main.innerHTML = d.orders.length ? '<b>Ready for pickup</b><table>' + d.orders.map(o =>
+      `<tr><td>${o.order_id}</td><td>${o.items} item(s)</td><td>$${o.total}</td>
+       <td><button class="btn pickup" data-order="${o.order_id}">Hand over</button></td></tr>`).join('') + '</table>'
+      : '<div class="muted">No web orders waiting at this store.</div>';
+    main.querySelectorAll('.pickup').forEach(b => b.onclick = async () => {
+      try {
+        await api('/api/pos/pickup', { brand, lane, associate: ASSOCIATE, order_id: b.dataset.order });
+        rum(() => window.DD_RUM.addAction('pickup_completed', { brand, order_id: b.dataset.order }));
+        b.outerHTML = '<span class="muted picked">Picked up</span>';
+      } catch (err) { rum(() => window.DD_RUM.addError(err, { brand, component: 'bopis-pickup' })); }
+    });
+    return;
+  }
+  view(mode === 'kiosk' ? 'kiosk' : 'register');
+  if (!catalog.length) {
+    try { catalog = (await api(`/api/pos/catalog?brand=${brand}`)).products; } catch (e) { catalog = []; }
+  }
+  main.innerHTML = `<b>${mode === 'kiosk' ? 'Order any size, shipped home free' : 'Scan or tap an item'}</b>
+    <div class="grid" style="margin-top:10px">${catalog.slice(0, 16).map(p =>
+      `<div class="item" data-sku="${p.sku}">${p.name}<div class="muted">$${p.price}</div></div>`).join('')}</div>`;
+  main.querySelectorAll('.item').forEach(el => el.onclick = async () => {
+    try {
+      const d = await api('/api/pos/scan', { brand, lane, sku: el.dataset.sku });
+      basket.push(d);
+      rum(() => window.DD_RUM.addAction('item_scanned', { brand, sku: d.sku, price: d.price }));
+      side();
+    } catch (err) { rum(() => window.DD_RUM.addError(err, { brand, component: 'scanner' })); }
+  });
+  side();
+}
+render();
+</script>
+</body>
+</html>

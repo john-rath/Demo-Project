@@ -108,6 +108,11 @@ Known gaps:
   (`RETAIL_FLAG_MODE=canary`) runs a Datadog CANARY with the native [RUM] Error count guardrail on ABORT.
   Datadog paces that (~12 min window), so pre-run it before a meeting. Rollout, exposures and the
   treatment-vs-control comparison are verified live; the automatic abort itself hasn't been observed yet.
-- The storefront backend isn't APM-traced, so RUM↔APM linking for the storefront itself is missing. APM comes from
-  the simulator's services.
+- ~~The storefront backend isn't APM-traced~~ fixed 12/03 (ddtrace, App & API Protection, RUM↔APM linking).
+- Built 12/07 (README "Fabric commerce, AI product content and the store POS"): one storefront service per brand;
+  KnitWell's real stack (Vercel front end → Fabric cart → Fabric OMS → MongoDB, Fabric PIM); AI-written product
+  descriptions per brand with evals, cost, Experiments, AI Guard on supplier pages and a content-drift incident;
+  the cloud POS pilot (RUM) vs legacy Xstore lanes with BOPIS; real mobile-web sessions on iOS/Android profiles.
+- Still stand-ins: Snowflake (the warehouse is Postgres), fabric and Vercel (look-alike services), the model calls
+  (copy is composed; evals, AI Guard verdicts and costs are real). Native Mobile RUM needs Xcode on the demo Mac.
 - The EY `llm-experiment` runner starts on every `make up` (no profile gate). Stop it for KnitWell sessions.

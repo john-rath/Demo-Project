@@ -1,0 +1,23 @@
+# Fabric order management's MongoDB (retail-fabric-mongo, profile retail-fabric):
+# the MongoDB integration plus Database Monitoring (query samples, slow
+# operations, explain plans), so the OMS insert in a checkout trace links to the
+# database itself. Demo-only credentials from docker/fabric_commerce/mongo-init.
+init_config:
+instances:
+  - hosts:
+      - retail-fabric-mongo:27017
+    username: datadog
+    password: datadog
+    database: admin
+    options:
+      authSource: admin
+    dbm: true
+    cluster_name: fabric-commerce
+    reported_database_hostname: fabric-mongo-01
+    database_autodiscovery:
+      enabled: true
+    tags:
+      - env:demo
+      - vertical:retail
+      - team:dd-demo-retail
+      - service:fabric-mongodb
