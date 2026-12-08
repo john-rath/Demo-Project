@@ -3,10 +3,12 @@ requests==2.31.0
 pyyaml==6.0.1
 python-dotenv==1.0.0
 
-# OpenTelemetry stack (>= 1.27 required for synchronous Gauge instrument)
-opentelemetry-api>=1.27.0
-opentelemetry-sdk>=1.27.0
-opentelemetry-exporter-otlp-proto-grpc>=0.48b0
+# OpenTelemetry stack (>= 1.27 required for synchronous Gauge instrument; < 1.46 because
+# 1.46 removed LoggingHandler from the SDK, which utils/otel.py needs for trace/log
+# correlation: a fresh image build crash-looped the simulator, 2026-12-08)
+opentelemetry-api>=1.27.0,<1.46
+opentelemetry-sdk>=1.27.0,<1.46
+opentelemetry-exporter-otlp-proto-grpc>=0.48b0,<1.46
 
 # gRPC and protocol buffers (required by OTLP exporter)
 grpcio==1.62.1
