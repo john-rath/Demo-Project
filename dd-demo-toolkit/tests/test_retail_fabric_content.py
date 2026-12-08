@@ -147,3 +147,118 @@ def test_storefront_logs_card_numbers_that_pass_luhn():
         digits = [int(d) for d in reversed(pan)]
         total = sum(d if i % 2 == 0 else (d * 2 - 9 if d * 2 > 9 else d * 2) for i, d in enumerate(digits))
         assert len(pan) == 16 and pan.startswith("414720") and total % 10 == 0
+
+
+# --- order.id: one APM search, tap to pickup ------------------------------------
+# Regression (2026-12-08): a web pickup order and its in-store pickup were two
+# traces with no shared tag; only the order id inside a log line or a URL joined
+# them. Every entry span that creates, checks out or picks up an order now
+# carries `order.id`, so `@order.id:KW-...` in APM returns both traces.
+
+
+class _Coll:
+    def __init__(self, doc=None):
+        self.doc, self.inserted = doc, []
+
+    def insert_one(self, d):
+        self.inserted.append(d)
+
+    def find_one(self, _q):
+        return self.doc
+
+    def find_one_and_update(self, _q, _u, return_document=None):
+        return self.doc
+
+    def update_one(self, *_a, **_k):
+        return None
+
+
+def _capture(module, name):
+    seen = {}
+    setattr(module, name, lambda **tags: seen.update({k: v for k, v in tags.items() if v is not None}))
+    return seen
+
+
+@pytest.fixture()
+def fabric(monkeypatch):
+    pytest.importorskip("pymongo")
+    pytest.importorskip("httpx")
+    return _load(FABRIC / "fabric.py", "fabric_order_id_under_test")
+
+
+def test_fabric_order_and_pickup_spans_carry_the_order_id(fabric, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    orders = _Coll()
+    monkeypatch.setattr(fabric, "db", lambda: type("DB", (), {"orders": orders})())
+    tags = _capture(fabric, "tag")
+    r = TestClient(fabric.app).post("/v3/orders", json={
+        "brand": "chicos", "channel": "web", "total": 98, "fulfillment": {"type": "pickup", "store_id": "CHS-0031"}})
+    order_id = r.json()["order_id"]
+    assert r.status_code == 201 and tags["order.id"] == order_id and tags["order.fulfillment"] == "pickup"
+
+    orders.doc = {"order_id": order_id, "brand": "chicos", "store_id": "CHS-0031", "status": "picked_up"}
+    tags.clear()
+    r = TestClient(fabric.app).post(f"/v3/orders/{order_id}/pickup", json={"lane": "lane-3"})
+    assert r.status_code == 200 and tags["order.id"] == order_id and tags["brand"] == "chicos"
+
+
+def test_fabric_cart_checkout_span_carries_the_new_order_id(fabric, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    carts = _Coll({"cart_id": "cart_1", "brand": "chicos", "channel": "web", "items": [], "subtotal": 98})
+    monkeypatch.setattr(fabric, "db", lambda: type("DB", (), {"carts": carts})())
+
+    class _Resp:
+        status_code, text = 201, ""
+
+        def json(self):
+            return {"order_id": "KW-ABCD1234"}
+
+    class _Client:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def post(self, *a, **k):
+            return _Resp()
+
+    monkeypatch.setattr(fabric.httpx, "AsyncClient", _Client)
+    tags = _capture(fabric, "tag")
+    r = TestClient(fabric.app).post("/v2/carts/cart_1/checkout", json={"fulfillment": {"type": "pickup"}})
+    assert r.status_code == 201 and tags["order.id"] == "KW-ABCD1234"
+
+
+def test_pos_pickup_span_carries_the_order_id(monkeypatch):
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+
+    sys.path.insert(0, str(POS))
+    pos = _load(POS / "pos.py", "pos_order_id_under_test")
+
+    class _Resp:
+        status_code, text = 200, ""
+
+    class _Client:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def post(self, *a, **k):
+            return _Resp()
+
+    monkeypatch.setattr(pos.httpx, "AsyncClient", _Client)
+    tags = _capture(pos, "_tag")
+    r = TestClient(pos.app).post("/api/pos/pickup", json={"brand": "chicos", "order_id": "KW-52DC188F", "lane": "lane-3"})
+    assert r.status_code == 200
+    assert tags["order.id"] == "KW-52DC188F" and tags["pos.store_id"] == "CHS-0031"

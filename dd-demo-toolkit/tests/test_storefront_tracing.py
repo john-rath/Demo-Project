@@ -242,3 +242,22 @@ def test_rum_continued_traces_still_report_the_storefront_host(storefront, monke
     assert root.get_tag("_dd.hostname") == "storefront-web-01"
     assert child.get_tag("_dd.hostname") is None and child.get_tag("brand") == "soma"
     assert kept == [child, root]
+
+
+def test_checkout_entry_span_carries_the_order_id(traced, monkeypatch):
+    """Regression (2026-12-08): the storefront's checkout span is where a web
+    order starts; it now carries the same `order.id` as Fabric and the store
+    pickup, so `@order.id:KW-...` in APM shows the order from tap to pickup."""
+    module, client, capture = traced
+
+    async def fake_order(*_a, **_k):
+        return "KW-52DC188F"
+
+    monkeypatch.setattr(module, "_fabric_order", fake_order)
+    monkeypatch.setattr(module, "BASELINE_FAIL_RATE", 0.0)
+    r = client.post("/api/checkout", json={"brand": "chicos", "method": "standard", "fulfillment": "pickup"},
+                    headers={"traceparent": TRACEPARENT})
+    assert r.status_code == 200 and r.json()["order_id"] == "KW-52DC188F"
+    server = _by_name(capture)["fastapi.request"]
+    assert server.get_tag("order.id") == "KW-52DC188F"
+    assert server.get_tag("order.fulfillment") == "pickup"

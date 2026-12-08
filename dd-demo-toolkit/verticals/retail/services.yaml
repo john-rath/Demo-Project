@@ -155,7 +155,7 @@ services:
 
   - dd-service: talbots-storefront-api
     display-name: "Talbots Storefront API"
-    description: "Talbots's own storefront (talbots.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service talbots-storefront."
+    description: "Talbots' own storefront (talbots.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service talbots-storefront."
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
@@ -168,7 +168,7 @@ services:
 
   - dd-service: chicos-storefront-api
     display-name: "Chico's Storefront API"
-    description: "Chico's's own storefront (chicos.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service chicos-storefront."
+    description: "Chico's own storefront (chicos.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service chicos-storefront."
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]

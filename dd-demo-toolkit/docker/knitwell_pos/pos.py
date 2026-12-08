@@ -180,7 +180,9 @@ async def tender(request: Request) -> JSONResponse:
         resp = await client.post(f"{OMS_URL}/v3/orders", json=order)
     if resp.status_code >= 400:
         return JSONResponse({"ok": False, "error": "OrderCreateFailed", "detail": resp.text[:200]}, status_code=502)
-    return JSONResponse({"ok": True, "order_id": resp.json()["order_id"], "total": total, "store_id": store_id})
+    order_id = resp.json()["order_id"]
+    _tag(**{"order.id": order_id, "order.fulfillment": fulfillment["type"]})
+    return JSONResponse({"ok": True, "order_id": order_id, "total": total, "store_id": store_id})
 
 
 @app.get("/api/pos/pickups")
@@ -199,7 +201,7 @@ async def pickup(request: Request) -> JSONResponse:
     body = await request.json()
     brand, order_id = str(body.get("brand", "")), str(body.get("order_id", ""))
     _tag(brand=brand, **{"pos.store_id": STORES.get(brand, ("", ""))[0], "pos.lane": body.get("lane"),
-                         "order.fulfillment": "pickup"})
+                         "order.fulfillment": "pickup", "order.id": order_id or None})
     async with httpx.AsyncClient(timeout=4) as client:
         resp = await client.post(f"{OMS_URL}/v3/orders/{order_id}/pickup",
                                  json={"associate": body.get("associate"), "lane": body.get("lane")})

@@ -282,6 +282,15 @@ def _tag_brand(brand) -> None:
         root.set_tag("brand", brand)
 
 
+def _tag_root(**tags) -> None:
+    """Set tags on the request's service entry span (None values are skipped)."""
+    root = _tracer.current_root_span() if _tracer is not None else None
+    if root is not None:
+        for key, value in tags.items():
+            if value is not None:
+                root.set_tag(key, value)
+
+
 @app.middleware("http")
 async def tag_brand(request: Request, call_next):
     """Brand from the URL (/<brand>/...), the ?brand= query, or the page the
@@ -407,6 +416,8 @@ async def checkout(request: Request) -> JSONResponse:
         else {"type": "ship"}
     order_id = await _fabric_order(brand, body.get("items") or [], total, method, fulfillment,
                                    str(body.get("shopper_id", ""))[:64])
+    # Same order.id as Fabric's spans and the store pickup: one APM search, tap to pickup.
+    _tag_root(**{"order.id": order_id, "order.fulfillment": fulfillment["type"]})
     return JSONResponse({"ok": True, "order_id": order_id, "method": method, "fulfillment": fulfillment})
 
 

@@ -191,7 +191,9 @@ async def checkout_cart(cart_id: str, request: Request) -> JSONResponse:
         log.error("OMS rejected order for cart %s: %s", cart_id, resp.text[:200])
         return JSONResponse({"error": "OrderCreateFailed", "detail": resp.text[:200]}, status_code=502)
     db().carts.update_one({"cart_id": cart_id}, {"$set": {"status": "converted", "converted_at": _now()}})
-    return JSONResponse(resp.json(), status_code=201)
+    order = resp.json()
+    tag(**{"order.id": order.get("order_id")})
+    return JSONResponse(order, status_code=201)
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +223,9 @@ async def create_order(request: Request) -> JSONResponse:
                   ("allocated" if fulfillment.get("type") == "pickup" else "released_to_dc"),
         "created_at": _now(),
     }
+    # order.id joins the web checkout trace to the in-store pickup trace:
+    # `@order.id:KW-...` in APM returns both (tap to pickup).
+    tag(**{"order.id": order["order_id"]})
     db().orders.insert_one(dict(order))
     log.info("order %s created: brand=%s channel=%s fulfillment=%s total=%.2f", order["order_id"], brand,
              channel, fulfillment.get("type", "ship"), order["total"])
@@ -269,7 +274,7 @@ async def pickup_order(order_id: str, request: Request) -> JSONResponse:
         return_document=ReturnDocument.AFTER)
     if not doc:
         return JSONResponse({"error": "OrderNotReadyForPickup", "order_id": order_id}, status_code=409)
-    tag(brand=doc.get("brand"), **{"order.fulfillment": "pickup"})
+    tag(brand=doc.get("brand"), **{"order.fulfillment": "pickup", "order.id": order_id})
     log.info("order %s picked up in store %s", order_id, doc.get("store_id"))
     return JSONResponse(_clean(doc))
 
