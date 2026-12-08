@@ -112,3 +112,16 @@ def test_log_metrics_use_existing_tag_keys_and_no_percentiles():
         body = ext.vercel_metric_body(*metric)["data"]["attributes"]
         assert {g["tag_name"] for g in body["group_by"]} <= allowed
         assert body["compute"].get("include_percentiles", False) is False
+
+
+def test_a_restart_resumes_a_live_incident_and_clears_a_stale_one(tmp_path):
+    clock = Clock()
+    d = _drain(tmp_path, clock)
+    (tmp_path / vercel_drain.TRIGGER).touch()
+    d.tick()
+    again = _drain(tmp_path, clock)                           # storefront restarted mid-incident
+    assert again.incident_active() and again.edge_config_delay("chicos", "cle1") > 1.5
+    clock.t += vercel_drain.INCIDENT_MINUTES * 60 + 5
+    later = _drain(tmp_path, clock)                           # restarted after it should have ended
+    assert not later.incident_active()
+    assert '"phase": "normal"' in (tmp_path / vercel_drain.STATE_FILE).read_text()

@@ -151,6 +151,7 @@ class Drain:
         self.next_deploy = {b: now + self.rnd.uniform(5, DEPLOY_EVERY_MIN[1]) * 60 for b in self.brands}
         self.incident_until = 0.0
         self._last_tick = 0.0
+        self._resume()
         if self.send:
             threading.Thread(target=self._sender, name="vercel-drain", daemon=True).start()
 
@@ -189,6 +190,17 @@ class Drain:
         for brand in self.brands:
             if now >= self.next_deploy[brand] and not (self.incident_active() and brand == INCIDENT_BRAND):
                 self.deploy(brand, self.rnd.choice(COMMITS))
+
+    def _resume(self) -> None:
+        """A restart mid-incident picks it back up (or clears a stale state file)."""
+        try:
+            state = json.loads((self.state_dir / STATE_FILE).read_text())
+        except (OSError, ValueError):
+            return
+        if state.get("phase") == "degraded" and (state.get("ends_at") or 0) > self.clock():
+            self.deploy(INCIDENT_BRAND, INCIDENT_COMMIT, force_ok=True)
+            self.incident_until = float(state["ends_at"])
+        self._write_state()
 
     def start_incident(self) -> None:
         if not self.incident_active():   # a second trigger only extends it
