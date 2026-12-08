@@ -262,3 +262,49 @@ def test_pos_pickup_span_carries_the_order_id(monkeypatch):
     r = TestClient(pos.app).post("/api/pos/pickup", json={"brand": "chicos", "order_id": "KW-52DC188F", "lane": "lane-3"})
     assert r.status_code == 200
     assert tags["order.id"] == "KW-52DC188F" and tags["pos.store_id"] == "CHS-0031"
+
+
+def test_xstore_pickup_gives_each_order_its_own_tagged_span(monkeypatch):
+    """Legacy Xstore lanes pick up to two orders in one transaction: each pickup
+    is its own span with its order.id (one tag can't hold both)."""
+    pytest.importorskip("ddtrace")
+    from ddtrace.trace import tracer as global_tracer
+
+    sys.path.insert(0, str(POS))
+    try:
+        xstore = _load(POS / "xstore_lanes.py", "xstore_order_id_under_test")
+    finally:
+        global_tracer.configure(trace_processors=[])  # the module installs its own filter
+
+    spans = []
+
+    class _Span:
+        def __init__(self, name):
+            self.name, self.tags = name, {}
+            spans.append(self)
+
+        def set_tag(self, k, v):
+            self.tags[k] = v
+
+        def set_metric(self, *a):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(xstore, "tracer", type("T", (), {"trace": lambda self, name, **k: _Span(name)})())
+    monkeypatch.setattr(xstore.time, "sleep", lambda _s: None)
+
+    class _Client:
+        def get(self, *a, **k):
+            return type("R", (), {"json": lambda self: {"orders": [{"order_id": "KW-A"}, {"order_id": "KW-B"}]}})()
+
+        def post(self, *a, **k):
+            return type("R", (), {"status_code": 200})()
+
+    assert xstore.pickups(_Client(), "ann-taylor", "AT-0112", "lane-1") == 2
+    tagged = sorted(s.tags.get("order.id") for s in spans if s.name == "pos-store-gateway.pickup")
+    assert tagged == ["KW-A", "KW-B"]

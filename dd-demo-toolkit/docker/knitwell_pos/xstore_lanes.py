@@ -124,11 +124,13 @@ def sale(client: httpx.Client, brand: str, store_id: str, lane: str, items: list
             return "queued_offline"
         with _child("pos-store-gateway.post_transaction", "pos-store-gateway", brand):
             time.sleep(random.uniform(0.15, 0.6))
+            order_id = f"KW-X{uuid.uuid4().hex[:7].upper()}"
+            root.set_tag("order.id", order_id)
             resp = client.post(f"{OMS_URL}/v3/orders", json={
                 "brand": brand, "channel": "store", "items": items, "total": total,
                 "payment": {"method": method, "status": "captured", "terminal": TERMINAL},
                 "fulfillment": {"type": "in_store", "store_id": store_id},
-                "order_id": f"KW-X{uuid.uuid4().hex[:7].upper()}"})
+                "order_id": order_id})
             resp.raise_for_status()
         return "sold"
 
@@ -145,8 +147,12 @@ def pickups(client: httpx.Client, brand: str, store_id: str, lane: str) -> int:
                                                                  "limit": 3}).json().get("orders", [])
         done = 0
         for o in orders[:2]:
-            r = client.post(f"{OMS_URL}/v3/orders/{o['order_id']}/pickup", json={"associate": f"xstore-{lane}",
-                                                                                 "lane": lane})
+            # One span per order, tagged order.id, so `@order.id:KW-...` finds the
+            # store pickup next to the web checkout (one transaction can pick up two).
+            with _child("pos-store-gateway.pickup", "pos-store-gateway", brand,
+                        **{"order.id": o["order_id"], "order.fulfillment": "pickup"}):
+                r = client.post(f"{OMS_URL}/v3/orders/{o['order_id']}/pickup", json={"associate": f"xstore-{lane}",
+                                                                                     "lane": lane})
             done += r.status_code == 200
         root.set_metric("pos.pickups", done)
         return done
