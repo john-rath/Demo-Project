@@ -66,6 +66,18 @@ def test_defaults_metadata_and_title_links(tmp_path):
     assert api.list_calls == 2  # dashboards and notebooks listed once per deploy
 
 
+def test_emoji_titles_become_plain_link_names(tmp_path):
+    """The catalog API 400s on emoji in a link name; the notebook still matches by
+    its full title."""
+    title = "\U0001f6cd\ufe0f LOFT Web Checkout Regression RCA (flag \u2192 checkout)"
+    path = _write(tmp_path, {"services": [{"dd-service": "a", "runbooks": [title]}]})
+    api = FakeAPI(notebooks=[(7, title)])
+    ServiceCatalogManager().deploy(path, api, vertical_name="retail")
+    (link,) = api.registered[0]["links"]
+    assert link["name"] == "LOFT Web Checkout Regression RCA (flag \u2192 checkout)"
+    assert link["url"].endswith("/notebook/7")
+
+
 def test_dry_run_never_lists_assets(tmp_path):
     path = _write(tmp_path, {"services": [{"dd-service": "a", "dashboards": ["X"]}]})
     api = FakeAPI()

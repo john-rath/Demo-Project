@@ -29,6 +29,13 @@ def _with_defaults(service: Dict[str, Any], defaults: Dict[str, Any]) -> Dict[st
     return merged
 
 
+def _link_name(title: str) -> str:
+    """Catalog link names can't carry emoji: the service-definition API rejects
+    their escaped surrogate pairs ("invalid Unicode character escape code")."""
+    kept = "".join(ch for ch in title if ord(ch) <= 0xFFFF and ch != "\ufe0f")
+    return " ".join(kept.split())
+
+
 class _AssetLinkResolver:
     """Turns `dashboards:` / `runbooks:` titles in services.yaml into catalog
     links to the live dashboard / notebook. Their IDs change on every rebuild,
@@ -68,13 +75,13 @@ class _AssetLinkResolver:
         for title in dashboards:
             dash_id = self._dashboard_ids().get(title)
             if dash_id:
-                out.append({"name": title, "type": "dashboard", "url": f"{self._app()}/dashboard/{dash_id}"})
+                out.append({"name": _link_name(title), "type": "dashboard", "url": f"{self._app()}/dashboard/{dash_id}"})
             else:
                 logger.warning(f"Service link: no dashboard titled {title!r}")
         for title in runbooks:
             nb_id = self._notebook_ids().get(title)
             if nb_id:
-                out.append({"name": title, "type": "runbook", "url": f"{self._app()}/notebook/{nb_id}"})
+                out.append({"name": _link_name(title), "type": "runbook", "url": f"{self._app()}/notebook/{nb_id}"})
             else:
                 logger.warning(f"Service link: no notebook titled {title!r}")
         return out
