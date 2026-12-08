@@ -4,6 +4,14 @@
 # in the existing keyspace (vertical / dd-demo-toolkit auto-injected; team /
 # incident_domain values only).
 
+# Applied under every service (lists are concatenated, service values win).
+# `dashboards` / `runbooks` are titles the Deploy resolves to the live
+# dashboard / notebook URL, since their IDs change on every rebuild.
+defaults:
+  lifecycle: "production"
+  links:
+    - {name: "KnitWell demo architecture", type: doc, url: "https://github.com/john-rath/Demo-Project/blob/main/dd-demo-toolkit/verticals/retail/README.md", provider: github}
+
 services:
 
   - dd-service: storefront-bff
@@ -12,6 +20,13 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+      - "🧠 Talbots AI Recs Regression RCA (data → AI → revenue)"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -24,6 +39,10 @@ services:
     owner: "Mobile Engineering"
     tier: "Tier 1"
     languages: ["go"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -35,6 +54,12 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -47,6 +72,15 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["go"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: Security in the AI Era"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -59,6 +93,12 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["go"]
+    application: "Fabric Commerce Platform"
+    dashboards:
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: Data, Delivery & Cloud Cost"
+    runbooks:
+      - "🧠 Talbots AI Recs Regression RCA (data → AI → revenue)"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -70,6 +110,10 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["dotnet"]
+    application: "Fabric Commerce Platform"
+    dashboards:
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -81,6 +125,10 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["dotnet"]
+    application: "KnitWell Store Systems"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -92,6 +140,14 @@ services:
     owner: "AI Platform"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell AI Platform"
+    dashboards:
+      - "KnitWell: AI Recommendations & Gateway"
+      - "KnitWell Portfolio: Brand Command Center"
+    runbooks:
+      - "🧠 Talbots AI Recs Regression RCA (data → AI → revenue)"
+    links:
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -104,6 +160,12 @@ services:
     owner: "AI Platform"
     tier: "Tier 1"
     languages: ["go"]
+    application: "KnitWell AI Platform"
+    dashboards:
+      - "KnitWell: AI Recommendations & Gateway"
+      - "KnitWell: Security in the AI Era"
+    links:
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -116,6 +178,9 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 2"
     languages: ["java"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -133,6 +198,18 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/ann-taylor/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -146,6 +223,18 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/loft/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -159,6 +248,20 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: AI Recommendations & Gateway"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+      - "🧠 Talbots AI Recs Regression RCA (data → AI → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/talbots/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -172,6 +275,19 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: Security in the AI Era"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/chicos/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -185,6 +301,18 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/whbm/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -198,6 +326,18 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/soma/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -211,6 +351,18 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/lane-bryant/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -224,6 +376,18 @@ services:
     owner: "Frontend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Digital Commerce"
+    dashboards:
+      - "KnitWell Portfolio: Brand Command Center"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/knitwell_storefront", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_storefront", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "App and API Protection", type: doc, url: "https://docs.datadoghq.com/security/application_security/"}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
+      - {name: "Live storefront (demo)", type: other, url: "http://localhost:8810/haven-well-within/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -237,6 +401,13 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Store Systems"
+    lifecycle: "legacy"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -249,6 +420,13 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Store Systems"
+    lifecycle: "legacy"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -261,6 +439,13 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Store Systems"
+    lifecycle: "legacy"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -273,6 +458,16 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Store Systems"
+    lifecycle: "pilot"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "Live register, lane 1 (demo)", type: other, url: "http://localhost:8811/pos/chicos/lane-1"}
+      - {name: "Endless-aisle kiosk (demo)", type: other, url: "http://localhost:8811/kiosk/chicos"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -285,6 +480,16 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Store Systems"
+    lifecycle: "pilot"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "Live register, lane 1 (demo)", type: other, url: "http://localhost:8811/pos/whbm/lane-1"}
+      - {name: "Endless-aisle kiosk (demo)", type: other, url: "http://localhost:8811/kiosk/whbm"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -297,6 +502,16 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "KnitWell Store Systems"
+    lifecycle: "pilot"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
+      - {name: "Real User Monitoring", type: doc, url: "https://docs.datadoghq.com/real_user_monitoring/"}
+      - {name: "Live register, lane 1 (demo)", type: other, url: "http://localhost:8811/pos/soma/lane-1"}
+      - {name: "Endless-aisle kiosk (demo)", type: other, url: "http://localhost:8811/kiosk/soma"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -309,6 +524,13 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Store Systems"
+    lifecycle: "legacy"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -321,6 +543,13 @@ services:
     owner: "POS Engineering"
     tier: "Tier 1"
     languages: ["java"]
+    application: "KnitWell Store Systems"
+    lifecycle: "legacy"
+    dashboards:
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+      - "KnitWell: Stores & Data Centers (Network + Infrastructure)"
+    links:
+      - {name: "Source: docker/knitwell_pos", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/knitwell_pos", provider: github}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -333,6 +562,15 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "Fabric Commerce Platform"
+    dashboards:
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell Portfolio: Brand Command Center"
+    runbooks:
+      - "🛍️ LOFT Web Checkout Regression RCA (flag → checkout → revenue)"
+    links:
+      - {name: "Source: docker/fabric_commerce", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/fabric_commerce", provider: github}
+      - {name: "fabric developer docs", type: doc, url: "https://developer.fabric.inc/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -345,6 +583,13 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "Fabric Commerce Platform"
+    dashboards:
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS"
+    links:
+      - {name: "Source: docker/fabric_commerce", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/fabric_commerce", provider: github}
+      - {name: "fabric developer docs", type: doc, url: "https://developer.fabric.inc/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -356,6 +601,13 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "Fabric Commerce Platform"
+    dashboards:
+      - "KnitWell: AI Product Content (Agent Observability, evals per brand)"
+      - "KnitWell: Omnichannel Journey (All Brands)"
+    links:
+      - {name: "Source: docker/fabric_commerce", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/fabric_commerce", provider: github}
+      - {name: "fabric developer docs", type: doc, url: "https://developer.fabric.inc/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -368,6 +620,14 @@ services:
     owner: "Backend Engineering"
     tier: "Tier 1"
     languages: ["python"]
+    application: "Fabric Commerce Platform"
+    dashboards:
+      - "KnitWell: Omnichannel Journey (All Brands)"
+      - "KnitWell: Data, Delivery & Cloud Cost"
+    links:
+      - {name: "Source: docker/fabric_commerce", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/fabric_commerce", provider: github}
+      - {name: "MongoDB manual", type: doc, url: "https://www.mongodb.com/docs/manual/"}
+      - {name: "Database Monitoring for MongoDB", type: doc, url: "https://docs.datadoghq.com/database_monitoring/setup_mongodb/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
@@ -379,6 +639,12 @@ services:
     owner: "AI Platform"
     tier: "Tier 2"
     languages: ["python"]
+    application: "KnitWell AI Platform"
+    dashboards:
+      - "KnitWell: AI Product Content (Agent Observability, evals per brand)"
+    links:
+      - {name: "Source: docker/fabric_commerce", type: repo, url: "https://github.com/john-rath/Demo-Project/tree/main/dd-demo-toolkit/docker/fabric_commerce", provider: github}
+      - {name: "LLM Observability", type: doc, url: "https://docs.datadoghq.com/llm_observability/"}
     tags:
       - "vertical:retail"
       - "dd-demo-toolkit:true"

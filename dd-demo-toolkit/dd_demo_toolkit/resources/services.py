@@ -16,6 +16,70 @@ from dd_demo_toolkit.utils.dd_api import DatadogAPIClient
 logger = logging.getLogger(__name__)
 
 
+def _with_defaults(service: Dict[str, Any], defaults: Dict[str, Any]) -> Dict[str, Any]:
+    """A service entry over the file's `defaults:` block. Lists (links,
+    dashboards, runbooks) are concatenated, defaults first; any other key set
+    on the service wins."""
+    merged = dict(defaults)
+    for key, value in service.items():
+        if isinstance(value, list) and isinstance(defaults.get(key), list):
+            merged[key] = list(defaults[key]) + [v for v in value if v not in defaults[key]]
+        else:
+            merged[key] = value
+    return merged
+
+
+class _AssetLinkResolver:
+    """Turns `dashboards:` / `runbooks:` titles in services.yaml into catalog
+    links to the live dashboard / notebook. Their IDs change on every rebuild,
+    so they're looked up by title at deploy time (services deploy after
+    dashboards and notebooks). Listed once per deploy, only when needed."""
+
+    def __init__(self, api_client: DatadogAPIClient, dry_run: bool) -> None:
+        self._api = api_client
+        self._dry_run = dry_run
+        self._dashboards: Optional[Dict[str, str]] = None
+        self._notebooks: Optional[Dict[str, Any]] = None
+
+    def _app(self) -> str:
+        return f"https://app.{getattr(self._api, 'site', None) or 'datadoghq.com'}"
+
+    def _dashboard_ids(self) -> Dict[str, str]:
+        if self._dashboards is None:
+            self._dashboards = {}
+            for d in self._api.list_dashboards().get("dashboards", []):
+                self._dashboards.setdefault(d.get("title"), d.get("id"))
+        return self._dashboards
+
+    def _notebook_ids(self) -> Dict[str, Any]:
+        if self._notebooks is None:
+            self._notebooks = {}
+            for nb in self._api.list_notebooks().get("data", []):
+                name = (nb.get("attributes") or {}).get("name")
+                self._notebooks.setdefault(name, nb.get("id"))
+        return self._notebooks
+
+    def links(self, config: Dict[str, Any]) -> List[Dict[str, str]]:
+        dashboards = config.get("dashboards") or []
+        runbooks = config.get("runbooks") or []
+        if self._dry_run or not (dashboards or runbooks):
+            return []
+        out = []
+        for title in dashboards:
+            dash_id = self._dashboard_ids().get(title)
+            if dash_id:
+                out.append({"name": title, "type": "dashboard", "url": f"{self._app()}/dashboard/{dash_id}"})
+            else:
+                logger.warning(f"Service link: no dashboard titled {title!r}")
+        for title in runbooks:
+            nb_id = self._notebook_ids().get(title)
+            if nb_id:
+                out.append({"name": title, "type": "runbook", "url": f"{self._app()}/notebook/{nb_id}"})
+            else:
+                logger.warning(f"Service link: no notebook titled {title!r}")
+        return out
+
+
 class ServiceCatalogManager:
     """Manages deployment and lifecycle of Datadog service catalog entries."""
 
@@ -91,13 +155,19 @@ class ServiceCatalogManager:
         if not services:
             logger.info("No services found in services.yaml")
             return result
+        defaults = {} if isinstance(config, list) else (config.get("defaults") or {})
+        resolver = _AssetLinkResolver(api_client, dry_run)
 
         logger.info(f"Deploying {len(services)} service(s) for vertical '{vertical_name}'")
 
         for idx, service_config in enumerate(services):
             try:
                 # Build the service payload
+                service_config = _with_defaults(service_config, defaults)
                 payload = self._build_service_payload(service_config, vertical_name, tags)
+                asset_links = resolver.links(service_config)
+                if asset_links:
+                    payload["links"] = payload.get("links", []) + asset_links
 
                 # Service name is at top-level "dd-service" in our v2.2 payload
                 service_name = payload.get("dd-service", f"service-{idx}")
@@ -205,6 +275,22 @@ class ServiceCatalogManager:
         tier = config.get("tier")
         if tier:
             payload["tier"] = tier
+
+        # Entity metadata the catalog page shows: "Part of" (application),
+        # lifecycle, and links, whose type puts them under Code Repositories
+        # (repo), Documentation (doc), Runbooks (runbook) or Links (other).
+        for key in ("application", "lifecycle"):
+            if config.get(key):
+                payload[key] = config[key]
+        links = [
+            {k: v for k, v in link.items() if k in ("name", "type", "url", "provider")}
+            for link in (config.get("links") or [])
+            if isinstance(link, dict) and link.get("name") and link.get("url")
+        ]
+        if links:
+            payload["links"] = links
+        if config.get("contacts"):
+            payload["contacts"] = config["contacts"]
 
         return payload
 
