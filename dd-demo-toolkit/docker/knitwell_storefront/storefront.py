@@ -124,6 +124,28 @@ TESTED_BINS = ("414720", "426684", "440066", "476173", "517805", "542418", "6011
 CARD_TEST_DECLINE_RATE = 0.85
 DECLINE_REASONS = (("do_not_honor", 40), ("invalid_cvc", 25), ("insufficient_funds", 20), ("expired_card", 15))
 
+def _luhn_pan(bin_: str, last4: str, rnd: random.Random) -> str:
+    """A 16-digit test card number (bin + filler + last4) that passes Luhn, like
+    the stolen-list numbers the bot replays. Never a real card."""
+    body = (bin_ + "".join(str(rnd.randint(0, 9)) for _ in range(15)))[:11] + last4[:4].rjust(4, "0")
+    digits = [int(d) for d in body[:15]]
+    total = sum(d if i % 2 else (d * 2 - 9 if d * 2 > 9 else d * 2) for i, d in enumerate(digits))
+    return body[:15] + str((10 - total % 10) % 10)
+
+
+def _log(event: str, brand: str, **fields) -> None:
+    """One JSON log line, correlated to the current trace. The guest-card line
+    logs the full card number: the classic mistake Sensitive Data Scanner
+    redacts at intake (scanning group "KnitWell: card and customer data")."""
+    record = {"message": event, "service": f"{brand}-storefront-api" if brand in BRANDS else API_SERVICE,
+              "brand": brand, **fields}
+    span = _tracer.current_root_span() if _tracer is not None else None
+    if span is not None:
+        record["dd.trace_id"] = format(span.trace_id, "032x") if span.trace_id > 2**64 else str(span.trace_id)
+        record["dd.span_id"] = str(span.span_id)
+    print(json.dumps(record), flush=True)
+
+
 _tracer = None   # ddtrace tracer once setup_tracing() enables it
 _llmobs = None   # ddtrace.llmobs.LLMObs once LLM Observability is enabled
 _ai_guard = None  # ddtrace AI Guard client when the org and keys allow it
@@ -318,15 +340,25 @@ def ff_js() -> FileResponse:
 
 
 @app.get("/api/recs")
-def recs(brand: str, sku: str) -> dict:
+def recs(brand: str, sku: str, mode: str = "ai") -> dict:
+    """AI recommendations, or (mode=curated, when the recs-curated-fallback flag
+    is on for the brand) curated best-sellers from live stock: no model call,
+    nothing out of stock."""
+    if mode == "curated":
+        with _span("curated-bestsellers.lookup", "inventory-availability-api",
+                   brand=brand, **{"product.sku": sku, "recs.mode": "curated"}) as span:
+            time.sleep(random.uniform(0.03, 0.08))
+            span.set_metric("recs.out_of_stock", 0)
+        return {"brand": brand, "anchor": sku, "model": "curated-bestsellers", "mode": "curated",
+                "items": [{"slot": i, "in_stock": True} for i in range(4)]}
     s = _state("retail-recs.json")
     oos_share = float(s.get("rec_out_of_stock_share", 0.03)) if brand == s.get("brand") else 0.03
     with _span("product-recommender.generate", "product-recommendation-service",
-               brand=brand, **{"product.sku": sku}) as span:
+               brand=brand, **{"product.sku": sku, "recs.mode": "ai"}) as span:
         time.sleep(random.uniform(0.15, 0.4))
         items = [{"slot": i, "in_stock": random.random() >= oos_share} for i in range(4)]
         span.set_metric("recs.out_of_stock", sum(1 for i in items if not i["in_stock"]))
-    return {"brand": brand, "anchor": sku, "model": "product-recommender", "items": items}
+    return {"brand": brand, "anchor": sku, "model": "product-recommender", "mode": "ai", "items": items}
 
 
 @app.post("/api/checkout")
@@ -459,6 +491,10 @@ async def _authorize_card(brand: str, card: dict, total: float) -> JSONResponse:
             span.set_tag("payment.decline_reason", reason)
     _track_payment(not declined, brand=brand, method="guest_card", amount=total, card_bin=bin_,
                    **({"reason": reason} if declined else {}))
+    _log(f"guest card authorization {'declined' if declined else 'approved'}", brand,
+         card_number=_luhn_pan(bin_, str(card.get("last4", "0000")), random.Random()),
+         card_exp=str(card.get("exp", "")), amount=total, outcome="declined" if declined else "approved",
+         **({"decline_reason": reason} if declined else {}))
     if declined:
         return JSONResponse({"ok": False, "error": "PaymentDeclined", "detail": f"card declined by issuer ({reason})"},
                             status_code=402)

@@ -655,6 +655,17 @@ lanes, Playwright cashier). Lessons:
   by a per-brand identity (`by {service}` over `*-cloud-pos`, `by {ml_app}` over
   `knitwell-content-*`, span/RUM `@brand` or `service` facets).
 Tests: `tests/test_retail_fabric_content.py`.
+- **Workflow actions that need no connection** (verified run-time, AOP
+  2026-12-07): `com.datadoghq.dd.casem.createCase`,
+  `com.datadoghq.dd.featureflags.enableFeatureFlag`, `dd.metrics.queryMetrics`.
+  **Need a connection** (fail the run "a connection is required"):
+  `com.datadoghq.dd.events.createEvent`; Slack needs a bound workspace
+  (`missing properties: 'teamId'`). There is no native AAP-rule action.
+- Sensitive Data Scanner: a rule built on a standard pattern must carry the
+  pattern's exact name (400 otherwise).
+- A `setup --clean` from ANY worktree recreates every monitor, dashboard and
+  workflow with new IDs; tenant-only objects (flags, case project, SDS group,
+  On-Call, AAP rule, retention filter) survive it.
 
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)
 

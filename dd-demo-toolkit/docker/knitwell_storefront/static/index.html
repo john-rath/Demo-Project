@@ -196,6 +196,8 @@ async function ensureFlags(brand) {
   else await window.KWFlags.setContext(ctx);
   await session.flagsInit;
   session.flags['express-pay-v2'] = await window.KWFlags.getBoolean('express-pay-v2', false);
+  // Turned on by the stale-feed workflow (native Feature Flags action).
+  session.flags['recs-curated-fallback'] = await window.KWFlags.getBoolean('recs-curated-fallback', false);
   rum(() => {
     window.DD_RUM.setGlobalContextProperty('brand', brand);
     window.DD_RUM.setGlobalContextProperty('channel', 'web');
@@ -209,6 +211,7 @@ function view(name, brand) {
     // RUM keeps flag evaluations per view; re-evaluate (local, no network) so
     // every view, and any error on it, carries express-pay-v2.
     window.KWFlags.getBoolean('express-pay-v2', false);
+    window.KWFlags.getBoolean('recs-curated-fallback', false);
   });
 }
 
@@ -237,7 +240,7 @@ async function render() {
       <button class="btn" id="add-to-cart">Add to bag</button>
       <p class="muted">Free shipping over $75 · Free returns in-store</p>
       <div id="pdp-copy" class="muted" style="margin-top:18px;line-height:1.55"></div></div></div>
-      <h3 style="margin-top:40px;font-weight:normal">Complete the look <span class="muted">· picked for you by AI</span></h3>
+      <h3 id="recs-head" style="margin-top:40px;font-weight:normal">Complete the look <span class="muted">· picked for you by AI</span></h3>
       <div class="grid" id="recs"><div class="muted">Finding pieces that go with this…</div></div>`;
     let size = null;
     app.querySelectorAll('.size').forEach(btn => btn.onclick = () => {
@@ -319,12 +322,16 @@ async function loadRecs(brand, p, cat) {
     if (el) el.innerHTML = '<div class="muted">Recommendations are unavailable right now.</div>';
     return;
   }
-  try { data = await (await fetch(`/api/recs?brand=${brand}&sku=${p.sku}`)).json(); } catch (e) { return; }
+  const curated = !!session.flags['recs-curated-fallback'];
+  try { data = await (await fetch(`/api/recs?brand=${brand}&sku=${p.sku}${curated ? '&mode=curated' : ''}`)).json(); } catch (e) { return; }
+  const head = document.getElementById('recs-head');
+  if (head && curated) head.innerHTML = 'Our best-sellers <span class="muted">· in stock in your size</span>';
   const others = catsFor(brand).filter(c => c !== cat);
   const el = document.getElementById('recs');
   if (!el) return;
   const oos = data.items.filter(i => !i.in_stock).length;
-  rum(() => window.DD_RUM.addAction('recommendations_shown', { brand, anchor: p.sku, out_of_stock: oos, model: data.model }));
+  rum(() => window.DD_RUM.addAction('recommendations_shown', { brand, anchor: p.sku, out_of_stock: oos, model: data.model,
+    mode: data.mode || 'ai' }));
   el.innerHTML = data.items.map((it, i) => {
     const rc = others[i % others.length]; const rp = products(brand, rc)[(i * 3 + 1) % ADJ.length];
     return `<a class="rec-card" data-sku="${rp.sku}" data-instock="${it.in_stock}" data-href="/${brand}/p/${rp.sku}">

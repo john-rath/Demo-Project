@@ -254,13 +254,16 @@ monitors:
   # (docker/fabric_commerce), one ml_app per brand. Fires on the content-drift
   # incident (Talbots prompt v3.3): every call returns 200 and passes the
   # compliance guardrail, but the copy invents fiber claims.
+  # Pages the KnitWell Retail on-call (Datadog On-Call, team dd-demo-retail;
+  # tenant-only schedule and escalation policy). Only this monitor pages: it
+  # fires only when someone triggers content-drift, never on its own.
   - name: "[Retail] AI Product Copy Inventing Fiber or Care Claims"
     type: "query alert"
     # A count, not a ratio: the smaller brands write a handful of descriptions
     # per window, so a ratio alerts on 2 of 4. Drift on one brand writes ~25
     # failing descriptions in 20 minutes; a healthy brand writes about 2.
     query: "sum(last_20m):sum:ml_obs.evaluation.count{ml_app:knitwell-content-*,evaluation_name:attribute_accuracy,value:fail} by {ml_app}.as_count() > 8"
-    message: "✍️ {{ml_app.name}}: more than 8 new AI product descriptions in 20 minutes state fiber or care claims the Fabric PIM record doesn't support (attribute_accuracy fail). Open the brand's LLM Observability app, filter the agent spans on the failing eval, and check the prompt version tag against the last good run in the KnitWell Product Content experiments."
+    message: "✍️ {{ml_app.name}}: more than 8 new AI product descriptions in 20 minutes state fiber or care claims the Fabric PIM record doesn't support (attribute_accuracy fail). Open the brand's LLM Observability app, filter the agent spans on the failing eval, and check the prompt version tag against the last good run in the KnitWell Product Content experiments. @oncall-dd-demo-retail"
     tags:
       - "service:product-content-agent"
       - "team:ai-platform"

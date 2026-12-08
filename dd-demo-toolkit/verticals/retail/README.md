@@ -227,6 +227,50 @@ IPs and never match. If the rule is deleted, the controller waits and says so.
 The workflow's own "act" step is still a no-op (unverified action ID); the
 controller stands in for it.
 
+## Closing the loop, Code Security, card data, On-Call (2026-12-07)
+
+All verified live in AOP. Tenant-only objects (not in code) are marked *tenant*.
+
+- **Workflows act with native Datadog actions** (no connections needed):
+  - *Stale feed* → **Feature Flags `enableFeatureFlag`** turns on the real flag
+    `recs-curated-fallback` (*tenant*; rule `brand ONE_OF [talbots]`, provisioned
+    by `retail-recs-fallback` / `recs_fallback.py`). Talbots shoppers' browsers
+    evaluate it and "Complete the look" becomes curated in-stock best-sellers
+    (`/api/recs?mode=curated`, span tag `recs.mode`, RUM action
+    `recommendations_shown` with `mode`). When the incident is back to normal
+    the sidecar disables the flag. Then a **Case Management** work item opens.
+  - *Card testing* → the real AAP rule blocks (above), and the workflow opens a
+    **KnitWell security case** (`KNITWELL-n`, project *KnitWell*, *tenant*) with
+    the attack evidence.
+  - *Express pay* → evidence summary only (it rotates every 20 minutes on its
+    own, so no case per run).
+  - No Slack: the tenant has no Slack workspace, and Datadog's *Create event*
+    action needs a connection, so both fail the run. Case Management, Feature
+    Flags and metric queries don't.
+- **Code Security** (runtime): `DD_APPSEC_SCA_ENABLED` + `DD_IAST_ENABLED` on the
+  storefront, Fabric, POS and content agent. IAST findings land per brand
+  service (Weak Randomness on every `<brand>-storefront-api`) plus one
+  deliberate, harmless **Weak Hash** in `fabric-oms` (`create_order`, the MD5
+  BOPIS pickup code) as the code-level example. Library (SCA) findings report
+  on Datadog's own schedule.
+- **Sensitive Data Scanner** (*tenant* group "KnitWell: card and customer data",
+  Visa/Mastercard/Amex/Discover + email standard rules): the storefront logs the
+  full card number on every guest-card authorization (JSON logs, one service per
+  brand, trace-correlated): the classic mistake. In Logs it arrives as
+  `5178************`. The numbers are Luhn-valid test numbers from the bot's
+  stolen-list BINs, never real cards.
+- **Product Analytics** is on (retention MAX, *tenant*) for both KnitWell RUM
+  apps: funnels and journeys over storefront and register sessions.
+- **On-Call** (*tenant*): team `dd-demo-retail` has schedule "KnitWell Retail:
+  checkout and storefront", escalation policy "KnitWell Retail: default
+  escalation" and routing. Only "[Retail] AI Product Copy Inventing Fiber or Care
+  Claims" pages (`@oncall-dd-demo-retail`), because it fires only on demand
+  (content-drift); the express-pay rotation would page all night.
+- **AAP signals carry the brand** now: their service is `chicos-storefront-api`.
+- Not possible here: LLM Observability topic discovery (needs a customer LLM
+  integration account), Cloud Security / CCM (no cloud account), AI Gateway
+  (limited availability), native mobile.
+
 ## Store and data-center network (Network Device Monitoring)
 
 On by default for the retail vertical (`retail-network` compose profile;

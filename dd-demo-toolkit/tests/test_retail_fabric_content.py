@@ -110,3 +110,40 @@ def test_pos_stores_match_the_storefront_pickup_stores():
     for brand, (store_id, _city) in stores.STORES.items():
         assert f'"{brand}": "{store_id}"' in sf
     assert set(stores.PILOT_BRANDS) <= set(stores.STORES)
+
+
+def test_retail_workflows_act_through_native_actions_without_connections():
+    """The act steps must run in a tenant with no Slack or HTTP connections:
+    Case Management and Feature Flags actions need none, Slack and the event
+    action do (verified live, AOP 2026-12-07)."""
+    import yaml
+
+    from dd_demo_toolkit.resources.workflows import WorkflowManager
+
+    wfs = yaml.safe_load((ROOT / "verticals" / "retail" / "workflows.yaml").read_text())["workflows"]
+    needs_connection = {"com.datadoghq.slack.send_simple_message", "com.datadoghq.dd.events.createEvent",
+                        "com.datadoghq.http.request", "com.datadoghq.core.noop"}
+    acts = {}
+    for wf in wfs:
+        spec = WorkflowManager()._build_workflow_payload(wf, "retail")["data"]["attributes"]["spec"]
+        ids = [s["actionId"] for s in spec["steps"]]
+        assert not needs_connection & set(ids), (wf["name"], ids)
+        acts[wf["name"]] = ids
+    assert "com.datadoghq.dd.featureflags.enableFeatureFlag" in acts["[Retail] Recommender Fallback on Stale Inventory Feed"]
+    assert "com.datadoghq.dd.casem.createCase" in acts["[Retail] Block Card-Testing Attack at the Edge"]
+
+
+def test_storefront_logs_card_numbers_that_pass_luhn():
+    """Sensitive Data Scanner's card rules check Luhn: the demo's logged numbers
+    must pass it, or nothing is redacted and the story falls flat."""
+    import ast
+
+    src = (ROOT / "docker" / "knitwell_storefront" / "storefront.py").read_text()
+    fn = next(n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "_luhn_pan")
+    ns = {"random": random}
+    exec(compile(ast.Module([fn], []), "luhn", "exec"), ns)
+    for seed in range(50):
+        pan = ns["_luhn_pan"]("414720", "1234", random.Random(seed))
+        digits = [int(d) for d in reversed(pan)]
+        total = sum(d if i % 2 == 0 else (d * 2 - 9 if d * 2 > 9 else d * 2) for i, d in enumerate(digits))
+        assert len(pan) == 16 and pan.startswith("414720") and total % 10 == 0

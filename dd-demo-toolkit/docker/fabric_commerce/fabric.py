@@ -21,6 +21,7 @@ service, not fabric's code.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import sys
@@ -210,6 +211,10 @@ async def create_order(request: Request) -> JSONResponse:
         "customer_id": body.get("customer_id"), "items": body.get("items") or [],
         "total": round(float(body.get("total") or 0), 2), "payment": body.get("payment", {}),
         "fulfillment": fulfillment, "store_id": fulfillment.get("store_id"),
+        # Six-character code the shopper shows at the counter. MD5 here is the
+        # deliberate weak-hash finding for Code Security (IAST) in the demo.
+        "pickup_code": hashlib.md5(str(body.get("cart_id") or uuid.uuid4()).encode()).hexdigest()[:6].upper()
+        if fulfillment.get("type") == "pickup" else None,
         # Store sales are complete at the register; web orders wait to ship or
         # to be picked up.
         "status": "completed" if channel in ("store", "pos") else

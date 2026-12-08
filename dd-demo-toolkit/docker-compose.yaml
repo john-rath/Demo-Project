@@ -1112,6 +1112,9 @@ services:
       # retail Agent. Only this service runs under ddtrace-run: the flag
       # controller and Bits investigator share the image but don't trace.
       - DD_SERVICE=knitwell-storefront-api   # renamed per brand (<brand>-storefront-api) in storefront.py
+      - DD_APPSEC_SCA_ENABLED=true   # Code Security: runtime library vulnerabilities
+      - DD_IAST_ENABLED=true         # Code Security: runtime code vulnerabilities
+      - DD_IAST_REQUEST_SAMPLING=100
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail
@@ -1135,6 +1138,10 @@ services:
       - FABRIC_CART_URL=http://retail-fabric-cart:8080
       - FABRIC_PIM_URL=http://retail-fabric-pim:8080
     command: ["ddtrace-run", "uvicorn", "storefront:app", "--host", "0.0.0.0", "--port", "8080"]
+    labels:
+      # JSON app logs (one service per brand in the line itself); Sensitive Data
+      # Scanner redacts the card numbers the guest-card path logs.
+      com.datadoghq.ad.logs: '[{"source": "python", "service": "knitwell-storefront-api", "tags": ["env:demo", "vertical:retail", "team:dd-demo-retail"], "log_processing_rules": [{"type": "include_at_match", "name": "json_only", "pattern": "^\\{"}]}]'
     depends_on:
       - datadog-agent-retail   # APM, App & API Protection and LLM Obs go through it on 8126
     volumes:
@@ -1176,6 +1183,23 @@ services:
     volumes:
       - cascade-state:/cascade-state   # rw: remembers which alerts were investigated
     command: ["python", "bits_investigator.py"]
+    restart: unless-stopped
+    profiles:
+      - retail-storefront
+
+  retail-recs-fallback:
+    # Provisions the real flag recs-curated-fallback (Talbots rule, disabled).
+    # The stale-feed workflow enables it; this turns it off when the feed recovers.
+    build: {context: ./docker/knitwell_storefront, dockerfile: Dockerfile}
+    container_name: dd-demo-retail-recs-fallback
+    environment:
+      - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make up`}
+      - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make up`}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - FLAG_ENV=demo
+    volumes:
+      - cascade-state:/cascade-state:ro   # reads retail-recs.json (Talbots incident phase)
+    command: ["python", "recs_fallback.py"]
     restart: unless-stopped
     profiles:
       - retail-storefront
@@ -1277,6 +1301,9 @@ services:
     environment:
       - FABRIC_ROLE=cart
       - DD_SERVICE=fabric-cart-api
+      - DD_APPSEC_SCA_ENABLED=true   # Code Security: runtime library vulnerabilities
+      - DD_IAST_ENABLED=true         # Code Security: runtime code vulnerabilities
+      - DD_IAST_REQUEST_SAMPLING=100
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail
@@ -1301,6 +1328,9 @@ services:
     environment:
       - FABRIC_ROLE=oms
       - DD_SERVICE=fabric-oms
+      - DD_APPSEC_SCA_ENABLED=true   # Code Security: runtime library vulnerabilities
+      - DD_IAST_ENABLED=true         # Code Security: runtime code vulnerabilities
+      - DD_IAST_REQUEST_SAMPLING=100
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail
@@ -1324,6 +1354,9 @@ services:
     environment:
       - FABRIC_ROLE=pim
       - DD_SERVICE=fabric-pim
+      - DD_APPSEC_SCA_ENABLED=true   # Code Security: runtime library vulnerabilities
+      - DD_IAST_ENABLED=true         # Code Security: runtime code vulnerabilities
+      - DD_IAST_REQUEST_SAMPLING=100
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail
@@ -1350,6 +1383,9 @@ services:
       - datadog-agent-retail
     environment:
       - DD_SERVICE=product-content-agent
+      - DD_APPSEC_SCA_ENABLED=true   # Code Security: runtime library vulnerabilities
+      - DD_IAST_ENABLED=true         # Code Security: runtime code vulnerabilities
+      - DD_IAST_REQUEST_SAMPLING=100
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail
@@ -1415,6 +1451,9 @@ services:
       - DD_SITE=${DD_SITE:-datadoghq.com}
       - DD_RUM_SERVICE=knitwell-store-pos
       - DD_SERVICE=knitwell-cloud-pos   # renamed per brand (<brand>-cloud-pos) in pos.py
+      - DD_APPSEC_SCA_ENABLED=true   # Code Security: runtime library vulnerabilities
+      - DD_IAST_ENABLED=true         # Code Security: runtime code vulnerabilities
+      - DD_IAST_REQUEST_SAMPLING=100
       - DD_ENV=demo
       - DD_VERSION=2026.12.0
       - DD_AGENT_HOST=datadog-agent-retail

@@ -85,19 +85,18 @@ workflows:
               flag_rollout_now_pct: rolloutNow === null ? null : Math.round(rolloutNow),
               text: `🚩 ${brand.label}: express-pay-v2 canary regression. ${brand.label} web checkout failure rate is ${pct(failureRate, 1)} over the last 15 min (${failures === null ? "no data" : Math.round(failures)} failed of ${Math.round(attempts)} attempts). express-pay-v2 exposure on ${brand.label} peaked at ${pct(rolloutPeak, 0)} and is now ${pct(rolloutNow, 0)}: Datadog Feature Flags' [RUM] Error count guardrail aborts the canary automatically. ${rca}`,
             };
-      - name: notify_checkout_team
-        type: slack_message
-        description: "Tell checkout on-call which brand fired, what the canary did, and where the RCA is."
-        parameters:
-          channel: "#checkout-oncall"
-          text: "{{ Steps.summarize_evidence.data.text }}"
+      # No notify step: the AOP tenant has no Slack workspace, and Datadog's
+      # event action needs a connection. The run ends on the evidence summary
+      # above (its output is the message). This incident rotates every 20 min
+      # on its own, so it doesn't open a case each time. Re-add a slack_message
+      # step (channel #checkout-oncall) once a workspace is connected.
     tags:
       - "team:backend-engineering"
       - "incident_domain:checkout-release"
       - "workflow-type:notification"
 
   - name: "[Retail] Recommender Fallback on Stale Inventory Feed"
-    description: "When a brand's AI recommendations go out of stock because its inventory feed is stale, switch that brand's recommender to curated best-sellers until the feed recovers, and notify data and AI teams. Fallback step is a no-op until bound."
+    description: "When a brand's AI recommendations go out of stock because its inventory feed is stale, turn on the recs-curated-fallback feature flag (curated in-stock best-sellers) until the feed recovers, and notify data and AI teams."
     trigger:
       type: monitor
       monitor_tags: ["incident_domain:data-quality", "signal_chain:2-leading-indicator"]
@@ -154,23 +153,35 @@ workflows:
             next_step_name: switch_to_curated_recs
           - branch_name: "false"
             next_step_name: notify_data_and_ai
+      # Native Datadog Feature Flags action (no connection needed). The flag's
+      # rule (brand ONE_OF [talbots]) and its IDs come from
+      # docker/knitwell_storefront/recs_fallback.py (`--ids`), which also turns
+      # it back off when the feed recovers. IDs are tenant-specific (AOP).
       - name: switch_to_curated_recs
-        type: http_request   # UNVERIFIED action id -> no-op until bound
-        description: "Call the recommender admin API to serve curated best-sellers for the alerting brand (POST recs.knitwell.demo/admin/fallback)."
-      - name: notify_data_and_ai
-        type: slack_message
-        readiness_gate: any
-        description: "Tell data engineering and AI platform which brand was affected and what was switched."
+        action_id: com.datadoghq.dd.featureflags.enableFeatureFlag
+        description: "Turn on recs-curated-fallback in env demo: the brand's shoppers get curated in-stock best-sellers instead of AI picks."
         parameters:
-          channel: "#ai-platform"
-          text: "{{ Steps.summarize_feed.data.text }}"
+          feature_flag_id: "0cd6d332-5112-4749-9147-ae1cfd94f86a"
+          environment_id: "21cca81c-8e85-4df1-9da2-9edad7132c72"
+      # Case Management needs no connection (Slack would need a workspace bound
+      # in the tenant): the stale feed becomes a tracked KnitWell work item.
+      - name: notify_data_and_ai
+        action_id: com.datadoghq.dd.casem.createCase
+        readiness_gate: any
+        description: "Open a KnitWell case for data engineering and AI platform: which brand, what was switched."
+        parameters:
+          project_id: "5fd029fb-1c75-4ac2-9547-bc1b0716b61e"
+          title: "{{ Steps.resolve_brand.data.label }}: stale inventory feed, AI recommendations on curated fallback"
+          description: "{{ Steps.summarize_feed.data.text }}"
+          priority: "P2"
+          envs: ["demo"]
     tags:
       - "team:ai-platform"
       - "incident_domain:data-quality"
       - "workflow-type:auto-remediation"
 
   - name: "[Retail] Block Card-Testing Attack at the Edge"
-    description: "On a card-testing attack against a brand's checkout, turn on the App & API Protection blocking rule for the attacking IPs, confirm that brand's declines are falling, and alert security. Blocking step is a no-op until an AAP action is bound."
+    description: "On a card-testing attack against a brand's checkout: measure it, confirm declines fall once the App & API Protection blocking rule is live, open a KnitWell security case with the evidence, and alert security."
     trigger:
       type: monitor
       monitor_tags: ["incident_domain:fraud-security", "signal_chain:1-root-cause"]
@@ -183,9 +194,10 @@ workflows:
         parameters:
           time: "5m"
           query: "sum:retail.security.card_testing_attempts_total{device_type:waf_edge_node}.as_count()"
-      - name: enable_blocking_rule
-        type: aap_block_ips   # UNVERIFIED action id -> no-op until bound
-        description: "Enable the App & API Protection card-testing-checkout blocking rule (24h) for the IPs attacking the alerting brand."
+      # The block itself is the real AAP in-app WAF rule "KnitWell: block
+      # card-testing botnet on checkout", switched to blocking for the attack by
+      # retail-aap-controller (Datadog has no native workflow action for AAP
+      # rules, and an HTTP action would need a connection holding API keys).
       - name: verify_declines
         type: datadog_query
         description: "Confirm the alerting brand's payment declines are falling after the block."
@@ -211,14 +223,22 @@ workflows:
               brand_label: brand.label,
               card_testing_attempts_5m: total,
               payment_decline_pct: declineNow === null ? null : Math.round(declineNow * 10) / 10,
-              text: `🚨 ${brand.label}: card-testing attack on ${brand.label} checkout, ${count} card tests in the last 5 min. Blocking rule card-testing-checkout enabled at the edge for ${brand.label}; ${brand.label} payment declines now ${decline} (baseline ~3%). Review blocked IPs in App & API Protection.`,
+              case_title: `${brand.label}: card-testing attack on checkout (${count} card tests in 5 min)`,
+              text: `🚨 ${brand.label}: card-testing attack on ${brand.label} checkout, ${count} card tests in the last 5 min. App & API Protection rule "KnitWell: block card-testing botnet on checkout" blocks the botnet in the app; ${brand.label} payment declines now ${decline} (baseline ~3%). Review blocked traces (@appsec.blocked:true) and the signal in App & API Protection.`,
             };
-      - name: notify_security
-        type: slack_message
-        description: "Alert security with the brand, attack size and block result."
+      # Native Case Management action: the attack becomes a tracked security
+      # case in the KnitWell project (tenant-specific project ID, AOP).
+      - name: open_security_case
+        action_id: com.datadoghq.dd.casem.createCase
+        description: "Open a KnitWell security case with the attack evidence."
         parameters:
-          channel: "#security-oncall"
-          text: "{{ Steps.summarize_attack.data.text }}"
+          project_id: "5fd029fb-1c75-4ac2-9547-bc1b0716b61e"
+          title: "{{ Steps.summarize_attack.data.case_title }}"
+          description: "{{ Steps.summarize_attack.data.text }}"
+          priority: "P2"
+          envs: ["demo"]
+      # The security case above is the notification (Slack needs a workspace
+      # bound in the tenant; re-add slack_message to #security-oncall then).
     tags:
       - "team:security"
       - "incident_domain:fraud-security"
