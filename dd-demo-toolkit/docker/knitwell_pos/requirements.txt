@@ -1,0 +1,5 @@
+fastapi==0.115.6
+uvicorn==0.34.0
+httpx==0.28.1
+# APM for the cloud POS and the Xstore lanes (same version as the storefront).
+ddtrace==4.16.5

@@ -120,3 +120,267 @@ services:
       - "vertical:retail"
       - "dd-demo-toolkit:true"
       - "team:backend-engineering"
+
+  # ---------------------------------------------------------------------------
+  # Real services (docker/knitwell_storefront, fabric_commerce, knitwell_pos):
+  # one storefront API and one set of registers PER BRAND, on the shared
+  # Fabric commerce platform and MongoDB.
+  # ---------------------------------------------------------------------------
+
+  - dd-service: ann-taylor-storefront-api
+    display-name: "Ann Taylor Storefront API"
+    description: "Ann Taylor's own storefront (anntaylor.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service ann-taylor-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:ann-taylor"
+      - "incident_domain:checkout-release"
+
+  - dd-service: loft-storefront-api
+    display-name: "LOFT Storefront API"
+    description: "LOFT's own storefront (loft.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service loft-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:loft"
+      - "incident_domain:checkout-release"
+
+  - dd-service: talbots-storefront-api
+    display-name: "Talbots Storefront API"
+    description: "Talbots's own storefront (talbots.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service talbots-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:talbots"
+      - "incident_domain:checkout-release"
+
+  - dd-service: chicos-storefront-api
+    display-name: "Chico's Storefront API"
+    description: "Chico's's own storefront (chicos.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service chicos-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:chicos"
+      - "incident_domain:checkout-release"
+
+  - dd-service: whbm-storefront-api
+    display-name: "White House Black Market Storefront API"
+    description: "White House Black Market's own storefront (whitehouseblackmarket.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service whbm-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:whbm"
+      - "incident_domain:checkout-release"
+
+  - dd-service: soma-storefront-api
+    display-name: "Soma Storefront API"
+    description: "Soma's own storefront (soma.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service soma-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:soma"
+      - "incident_domain:checkout-release"
+
+  - dd-service: lane-bryant-storefront-api
+    display-name: "Lane Bryant Storefront API"
+    description: "Lane Bryant's own storefront (lanebryant.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service lane-bryant-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:lane-bryant"
+      - "incident_domain:checkout-release"
+
+  - dd-service: haven-well-within-storefront-api
+    display-name: "Haven Well Within Storefront API"
+    description: "Haven Well Within's own storefront (havenwellwithin.com): the Vercel front end's API routes for PDP, recommendations, the AI stylist and checkout. Calls the Fabric cart API and PIM. RUM service haven-well-within-storefront."
+    owner: "Frontend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:frontend-engineering"
+      - "brand:haven-well-within"
+      - "incident_domain:checkout-release"
+
+  - dd-service: ann-taylor-xstore-pos
+    display-name: "Ann Taylor Xstore POS (legacy)"
+    description: "Legacy Oracle Xstore registers at Ann Taylor store AT-0112: Xstore Office store server, Verifone terminal, POS store gateway to Fabric OMS. No RUM. Candidate for the POS re-platform."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:ann-taylor"
+
+  - dd-service: loft-xstore-pos
+    display-name: "LOFT Xstore POS (legacy)"
+    description: "Legacy Oracle Xstore registers at LOFT store LOFT-1427: Xstore Office store server, Verifone terminal, POS store gateway to Fabric OMS. No RUM. Candidate for the POS re-platform."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:loft"
+
+  - dd-service: talbots-xstore-pos
+    display-name: "Talbots Xstore POS (legacy)"
+    description: "Legacy Oracle Xstore registers at Talbots store TAL-0583: Xstore Office store server, Verifone terminal, POS store gateway to Fabric OMS. No RUM. Candidate for the POS re-platform."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:talbots"
+
+  - dd-service: chicos-cloud-pos
+    display-name: "Chico's Cloud POS (pilot)"
+    description: "Cloud POS pilot at Chico's store CHS-0031: browser register with RUM (KnitWell Store POS), Verifone terminal, BOPIS pickups and the endless-aisle kiosk, selling into Fabric OMS."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:chicos"
+
+  - dd-service: whbm-cloud-pos
+    display-name: "White House Black Market Cloud POS (pilot)"
+    description: "Cloud POS pilot at White House Black Market store WHBM-0764: browser register with RUM (KnitWell Store POS), Verifone terminal, BOPIS pickups and the endless-aisle kiosk, selling into Fabric OMS."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:whbm"
+
+  - dd-service: soma-cloud-pos
+    display-name: "Soma Cloud POS (pilot)"
+    description: "Cloud POS pilot at Soma store SOMA-0218: browser register with RUM (KnitWell Store POS), Verifone terminal, BOPIS pickups and the endless-aisle kiosk, selling into Fabric OMS."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:soma"
+
+  - dd-service: lane-bryant-xstore-pos
+    display-name: "Lane Bryant Xstore POS (legacy)"
+    description: "Legacy Oracle Xstore registers at Lane Bryant store LB-2039: Xstore Office store server, Verifone terminal, POS store gateway to Fabric OMS. No RUM. Candidate for the POS re-platform."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:lane-bryant"
+
+  - dd-service: haven-well-within-xstore-pos
+    display-name: "Haven Well Within Xstore POS (legacy)"
+    description: "Legacy Oracle Xstore registers at Haven Well Within store HWW-0007: Xstore Office store server, Verifone terminal, POS store gateway to Fabric OMS. No RUM. Candidate for the POS re-platform."
+    owner: "POS Engineering"
+    tier: "Tier 1"
+    languages: ["java"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:pos-engineering"
+      - "brand:haven-well-within"
+
+  - dd-service: fabric-cart-api
+    display-name: "Fabric Cart API"
+    description: "fabric headless commerce: carts for all eight brand sites; checkout hands the cart to Fabric order management."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+      - "incident_domain:checkout-release"
+
+  - dd-service: fabric-oms
+    display-name: "Fabric Order Management"
+    description: "fabric OMS: every order from web, cloud POS, Xstore lanes and kiosks, in MongoDB; ship-to-home, store sales and BOPIS pickup."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+
+  - dd-service: fabric-pim
+    display-name: "Fabric PIM"
+    description: "fabric product information management: product records (fiber, care, fit, origin) and the AI-written descriptions the storefronts show."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+      - "incident_domain:ai-recommendation-quality"
+
+  - dd-service: fabric-mongodb
+    display-name: "Fabric MongoDB"
+    description: "MongoDB behind Fabric cart, OMS and PIM (carts, orders, products). Database Monitoring on."
+    owner: "Backend Engineering"
+    tier: "Tier 1"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:backend-engineering"
+
+  - dd-service: product-content-agent
+    display-name: "Product Content Agent (AI)"
+    description: "AI agent that writes each brand's product descriptions from the Fabric PIM record, screens supplier pages with AI Guard and publishes to the PIM. LLM Observability apps knitwell-content-<brand>."
+    owner: "AI Platform"
+    tier: "Tier 2"
+    languages: ["python"]
+    tags:
+      - "vertical:retail"
+      - "dd-demo-toolkit:true"
+      - "team:ai-platform"
+      - "incident_domain:ai-recommendation-quality"

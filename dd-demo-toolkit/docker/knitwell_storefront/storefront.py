@@ -24,7 +24,8 @@ Empty DD_RUM_APPLICATION_ID / DD_CLIENT_TOKEN just leaves RUM dormant; the shop
 still works.
 
 APM + App & API Protection: the service runs under `ddtrace-run` (compose
-command) with DD_APPSEC_ENABLED, as service `knitwell-storefront-api`, sending
+command) with DD_APPSEC_ENABLED, as one service PER BRAND (`<brand>-storefront-api`,
+e.g. `chicos-storefront-api`: each brand's site is its own deployment), sending
 to the retail Datadog Agent. ddtrace's FastAPI integration owns the request
 span and the In-App WAF inspects every request (scanner user agents, injection
 payloads, client IP from X-Forwarded-For); declined card authorizations are
@@ -40,6 +41,16 @@ a policy step screens every prompt first, with Datadog AI Guard when the
 storefront has AI Guard keys and the org has it, else a local rule set
 (reported as simulated on the span). Not under ddtrace-run, or under pytest →
 tracing, AAP events and LLM Observability stay off.
+
+Fabric commerce (docker/fabric_commerce): this service plays the Vercel front
+end's API routes. A paid order goes to the Fabric cart API, which checks out to
+Fabric order management, which writes the order to MongoDB, so one RUM click is
+one trace down to the database. Pick-up-in-store orders carry the brand's store
+id, and the store POS (docker/knitwell_pos) picks them up later. Product pages
+read their AI-written description from the Fabric PIM (written by the
+product-content agent); a shopper's helpful / not helpful vote becomes a
+`shopper_feedback` evaluation on that description's LLM Observability trace.
+With FABRIC_CART_URL unset, checkout keeps a local order id.
 """
 
 from __future__ import annotations
@@ -55,6 +66,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 
@@ -77,12 +89,24 @@ _CDN_REGION = _SITE_TO_REGION.get(_SITE, "us1")
 
 BASELINE_FAIL_RATE = 0.01
 
+FABRIC_CART_URL = os.getenv("FABRIC_CART_URL", "")
+FABRIC_PIM_URL = os.getenv("FABRIC_PIM_URL", "")
+# One store per brand takes pick-up-in-store orders: the NDM sample stores
+# (docker/retail_network/roster.py), so a BOPIS order lands where the network is.
+PICKUP_STORES = {"ann-taylor": "AT-0112", "loft": "LOFT-1427", "talbots": "TAL-0583", "chicos": "CHS-0031",
+                 "whbm": "WHBM-0764", "soma": "SOMA-0218", "lane-bryant": "LB-2039", "haven-well-within": "HWW-0007"}
+
 # Backend endpoints RUM propagates trace context to (keep in sync with index.html).
-TRACED_PATHS = ("/api/checkout", "/api/recs", "/api/assistant")
+TRACED_PATHS = ("/api/checkout", "/api/recs", "/api/assistant", "/api/product", "/api/product/feedback")
 # Housekeeping requests dropped before they reach the Agent (health checks,
 # the /_demo page polling, static config). AAP-flagged ones are always kept.
 UNTRACED_PREFIXES = ("/healthz", "/config.js", "/ff.js", "/_demo", "/api/demo/")
 API_SERVICE = os.getenv("DD_SERVICE", "knitwell-storefront-api")
+
+
+def brand_service(brand: str) -> str:
+    """Each brand's storefront is its own service (chicos-storefront-api, ...)."""
+    return f"{brand}-storefront-api"
 # `brand` span tag values (the vertical's existing tag key): every span of a
 # request carries the brand it was for, so APM, AAP and LLM Observability split
 # by brand instead of pooling all eight.
@@ -168,9 +192,15 @@ def _drop_noise_filter():
             brand = root.get_tag("brand") or _brand_from_path(
                 urlparse(root.get_tag("http.request.headers.referer") or "").path)
             if brand:
+                svc = brand_service(brand)
                 for span in trace:
                     if not span.get_tag("brand"):
                         span.set_tag("brand", brand)
+                    # One service per brand site; the shared base name never ships.
+                    if span.service == API_SERVICE:
+                        span.service = svc
+                        if span.get_tag("_dd.base_service"):
+                            span.set_tag("_dd.base_service", svc)
             if REPORT_HOST and not root.get_tag("_dd.hostname"):
                 root.set_tag("_dd.hostname", REPORT_HOST)
             return trace
@@ -273,6 +303,8 @@ def config_js() -> Response:
         "site": _SITE,
         "cdnRegion": _CDN_REGION,
         "service": os.getenv("DD_RUM_SERVICE", "knitwell-storefront"),
+        # index.html swaps in <brand>-storefront for the brand in the URL.
+        "brandService": True,
         "env": os.getenv("DD_ENV", "demo"),
         "version": os.getenv("DD_VERSION", "2026.12.0"),
     }) + ";"
@@ -339,7 +371,76 @@ async def checkout(request: Request) -> JSONResponse:
             status_code=502 if method == "express" else 402,
         )
     _track_payment(True, brand=brand, method=method)
-    return JSONResponse({"ok": True, "order_id": f"KW-{uuid.uuid4().hex[:8].upper()}", "method": method})
+    fulfillment = {"type": "pickup", "store_id": PICKUP_STORES.get(brand)} if body.get("fulfillment") == "pickup" \
+        else {"type": "ship"}
+    order_id = await _fabric_order(brand, body.get("items") or [], total, method, fulfillment,
+                                   str(body.get("shopper_id", ""))[:64])
+    return JSONResponse({"ok": True, "order_id": order_id, "method": method, "fulfillment": fulfillment})
+
+
+async def _fabric_order(brand: str, items: list, total: float, method: str, fulfillment: dict, shopper: str) -> str:
+    """Cart -> checkout -> order in Fabric (MongoDB). A local id if Fabric is off
+    or down: the payment already went through, so the shopper still gets an order."""
+    local_id = f"KW-{uuid.uuid4().hex[:8].upper()}"
+    if not FABRIC_CART_URL:
+        return local_id
+    lines = [{"sku": str(i.get("sku", ""))[:80], "size": str(i.get("size", "M"))[:8],
+              "price": float(i.get("price") or 0), "qty": 1} for i in items[:20] if isinstance(i, dict)]
+    if not lines:
+        lines = [{"sku": f"{brand}-item", "size": "M", "price": total, "qty": 1}]
+    try:
+        async with httpx.AsyncClient(timeout=6) as client:
+            cart = await client.post(f"{FABRIC_CART_URL}/v2/carts", json={
+                "brand": brand, "channel": "web", "customer_id": shopper or None, "items": lines})
+            cart.raise_for_status()
+            order = await client.post(f"{FABRIC_CART_URL}/v2/carts/{cart.json()['cart_id']}/checkout", json={
+                "payment": {"method": method, "status": "authorized"}, "fulfillment": fulfillment})
+            order.raise_for_status()
+            return order.json().get("order_id", local_id)
+    except Exception as exc:
+        print(f"[storefront] Fabric order failed, kept local id {local_id}: {exc}", flush=True)
+        return local_id
+
+
+@app.get("/api/product")
+async def product_content(brand: str, sku: str) -> dict:
+    """The product's AI-written description from the Fabric PIM, if any yet."""
+    _tag_brand(brand)
+    if not FABRIC_PIM_URL:
+        return {"sku": sku, "description": None}
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            resp = await client.get(f"{FABRIC_PIM_URL}/v1/products/{sku}")
+        doc = resp.json() if resp.status_code == 200 else {}
+    except Exception:
+        doc = {}
+    content = doc.get("content") or {}
+    return {"sku": sku, "brand": brand, "description": content.get("description"), "model": content.get("model"),
+            "prompt_version": content.get("prompt_version"), "generated_at": content.get("generated_at"),
+            "attributes": doc.get("attributes"), "feedback_token": json.dumps(content.get("llmobs_span"))
+            if content.get("llmobs_span") else None, "ml_app": content.get("ml_app")}
+
+
+@app.post("/api/product/feedback")
+async def product_feedback(request: Request) -> JSONResponse:
+    """A shopper's vote on a description -> `shopper_feedback` on its LLM Obs trace."""
+    body = await request.json()
+    brand, vote = str(body.get("brand", "")), str(body.get("vote", ""))
+    _tag_brand(brand)
+    if vote not in ("helpful", "not_helpful") or brand not in BRANDS:
+        return JSONResponse({"ok": False, "error": "bad vote"}, status_code=400)
+    try:
+        exported = json.loads(body.get("feedback_token") or "null")
+    except ValueError:
+        exported = None
+    if _llmobs is not None and isinstance(exported, dict) and exported.get("span_id"):
+        try:
+            _llmobs.submit_evaluation(span=exported, label="shopper_feedback", metric_type="categorical",
+                                      value=vote, ml_app=str(body.get("ml_app") or f"knitwell-content-{brand}"),
+                                      tags={"brand": brand, "source": "pdp"})
+        except Exception as exc:
+            print(f"[storefront] shopper_feedback not submitted: {exc}", flush=True)
+    return JSONResponse({"ok": True})
 
 
 async def _authorize_card(brand: str, card: dict, total: float) -> JSONResponse:
@@ -471,6 +572,9 @@ INCIDENTS = {
     "express-pay": {"title": "Web checkout: express-pay-v2 flag rollout", "state": "retail-checkout.json"},
     "stale-inventory": {"title": "Talbots: inventory feed stall → out-of-stock AI recs", "state": "retail-recs.json"},
     "card-testing": {"title": "Chico's: card-testing bot attack on checkout", "state": "retail-security.json"},
+    # Consumed by the product-content agent (docker/fabric_commerce), not the simulator.
+    "content-drift": {"title": "Talbots: PDP copy prompt v3.3 rollout → invented fiber claims",
+                      "state": "retail-content.json"},
 }
 
 

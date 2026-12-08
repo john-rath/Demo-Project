@@ -2,3 +2,4 @@ fastapi==0.115.6
 uvicorn==0.34.0
 # APM, App & API Protection, LLM Observability and AI Guard (AI Guard SDK needs >= 4.13).
 ddtrace==4.16.5
+httpx==0.28.1

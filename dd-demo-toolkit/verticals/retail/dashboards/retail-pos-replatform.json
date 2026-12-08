@@ -1,0 +1,754 @@
+{
+  "title": "KnitWell: Store POS Re-platform (Cloud POS pilot vs Xstore) and BOPIS",
+  "description": "[dd-demo-toolkit:retail] The 2027 POS re-platform, measured: the RUM-instrumented cloud POS pilot at Chico's, Soma and WHBM stores beside the legacy Xstore lanes at the other five brands, both selling into Fabric order management on MongoDB, and the web's pick-up-in-store orders handed over at the counter. Real APM traces, RUM sessions and MongoDB metrics (retail-storefront compose profile).",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "template_variables": [],
+  "tags": [],
+  "widgets": [
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🧾 Store POS: the re-platform, measured\nEvery brand's registers are their own service. **Cloud POS pilot** (`chicos-cloud-pos`, `soma-cloud-pos`, `whbm-cloud-pos`): browser registers with **RUM and Session Replay** (app *KnitWell Store POS*), one trace from the tap to the MongoDB insert. **Legacy Xstore** (`<brand>-xstore-pos` at Ann Taylor, LOFT, Talbots, Lane Bryant, Haven): thick clients, a store-server hop per scan, no RUM. Same Fabric OMS behind both, plus web orders picked up in store (BOPIS).",
+        "background_color": "vivid_blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 2,
+        "y": 0,
+        "width": 10,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Cloud POS: avg tender time, s (all brands on the pilot)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:trace.fastapi.request{env:demo,service:*-cloud-pos,resource_name:post_/api/pos/tender}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "number_format": {
+                  "unit": {
+                    "type": "custom_unit_label",
+                    "label": "s"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Xstore: avg sale time, s (all brands on Xstore)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:trace.xstore.transaction{env:demo,service:*-xstore-pos,resource_name:pos_sale}",
+                "aggregator": "avg"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "number_format": {
+                  "unit": {
+                    "type": "custom_unit_label",
+                    "label": "s"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 2
+      },
+      "layout": {
+        "x": 3,
+        "y": 2,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Cloud POS: error % (all brands on the pilot)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "e",
+                "query": "sum:trace.fastapi.request.errors{env:demo,service:*-cloud-pos,resource_name:post_/api/pos/tender}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "h",
+                "query": "sum:trace.fastapi.request.hits{env:demo,service:*-cloud-pos,resource_name:post_/api/pos/tender}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "100 * default_zero(e) / h",
+                "number_format": {
+                  "unit": {
+                    "type": "custom_unit_label",
+                    "label": "%"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1
+      },
+      "layout": {
+        "x": 6,
+        "y": 2,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "query_value",
+        "title": "Xstore: error %, terminal timeouts (all brands on Xstore)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "e",
+                "query": "sum:trace.xstore.transaction.errors{env:demo,service:*-xstore-pos,resource_name:pos_sale}.as_count()",
+                "aggregator": "sum"
+              },
+              {
+                "data_source": "metrics",
+                "name": "h",
+                "query": "sum:trace.xstore.transaction.hits{env:demo,service:*-xstore-pos,resource_name:pos_sale}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "100 * default_zero(e) / h",
+                "number_format": {
+                  "unit": {
+                    "type": "custom_unit_label",
+                    "label": "%"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "autoscale": true,
+        "precision": 1
+      },
+      "layout": {
+        "x": 9,
+        "y": 2,
+        "width": 3,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Avg time at the register, s: cloud tender vs Xstore sale (all brands)",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "legend_columns": [
+          "avg",
+          "max",
+          "value"
+        ],
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "avg:trace.fastapi.request{env:demo,service:*-cloud-pos,resource_name:post_/api/pos/tender}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "alias": "Cloud POS tender"
+              }
+            ],
+            "display_type": "line"
+          },
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "b",
+                "query": "avg:trace.xstore.transaction{env:demo,service:*-xstore-pos,resource_name:pos_sale}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "b",
+                "alias": "Xstore sale"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 4,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Cloud POS tenders by store service",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "sum:trace.fastapi.request.hits{env:demo,service:*-cloud-pos,resource_name:post_/api/pos/tender} by {service}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 4,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Xstore sales by store service",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "a",
+                "query": "sum:trace.xstore.transaction.hits{env:demo,service:*-xstore-pos,resource_name:pos_sale} by {service}.as_count()",
+                "aggregator": "sum"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "a",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 9,
+        "y": 4,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Fabric OMS orders by channel: web, store, kiosk (all brands)",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "legend_columns": [
+          "sum"
+        ],
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "spans",
+                "name": "q",
+                "compute": {
+                  "aggregation": "count"
+                },
+                "search": {
+                  "query": "service:fabric-oms resource_name:\"POST /v3/orders\""
+                },
+                "indexes": [
+                  "*"
+                ],
+                "group_by": [
+                  {
+                    "facet": "@order.channel",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 7,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Fabric OMS orders by brand",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "spans",
+                "name": "q",
+                "compute": {
+                  "aggregation": "count"
+                },
+                "search": {
+                  "query": "service:fabric-oms resource_name:\"POST /v3/orders\""
+                },
+                "indexes": [
+                  "*"
+                ],
+                "group_by": [
+                  {
+                    "facet": "@brand",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 7,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "BOPIS: web orders picked up in store, by brand",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "spans",
+                "name": "q",
+                "compute": {
+                  "aggregation": "count"
+                },
+                "search": {
+                  "query": "service:fabric-oms resource_name:\"POST /v3/orders/{order_id}/pickup\""
+                },
+                "indexes": [
+                  "*"
+                ],
+                "group_by": [
+                  {
+                    "facet": "@brand",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 9,
+        "y": 7,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Cloud POS RUM: sales, pickups and kiosk orders (all brands on the pilot)",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "legend_columns": [
+          "sum"
+        ],
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "rum",
+                "name": "q",
+                "compute": {
+                  "aggregation": "count"
+                },
+                "search": {
+                  "query": "@application.name:\"KnitWell Store POS\" @type:action @action.name:(sale_completed OR pickup_completed OR kiosk_order_completed)"
+                },
+                "indexes": [
+                  "*"
+                ],
+                "group_by": [
+                  {
+                    "facet": "@action.name",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 10,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Cloud POS (RUM): terminal and scanner errors by store",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "rum",
+                "name": "q",
+                "compute": {
+                  "aggregation": "count"
+                },
+                "search": {
+                  "query": "@application.name:\"KnitWell Store POS\" @type:error"
+                },
+                "indexes": [
+                  "*"
+                ],
+                "group_by": [
+                  {
+                    "facet": "service",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 10,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "toplist",
+        "title": "Xstore lanes in offline mode (store server unreachable)",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "queries": [
+              {
+                "data_source": "spans",
+                "name": "q",
+                "compute": {
+                  "aggregation": "count"
+                },
+                "search": {
+                  "query": "service:*-xstore-pos @pos.offline:true"
+                },
+                "indexes": [
+                  "*"
+                ],
+                "group_by": [
+                  {
+                    "facet": "service",
+                    "limit": 10,
+                    "sort": {
+                      "aggregation": "count",
+                      "order": "desc"
+                    }
+                  }
+                ]
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "limit": {
+                  "count": 10,
+                  "order": "desc"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "layout": {
+        "x": 9,
+        "y": 10,
+        "width": 3,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Fabric MongoDB operations/s (shared)",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "legend_columns": [
+          "avg",
+          "max",
+          "value"
+        ],
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "i",
+                "query": "sum:mongodb.opcounters.insertps{service:fabric-mongodb}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "i",
+                "alias": "inserts"
+              }
+            ],
+            "display_type": "line"
+          },
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "q",
+                "query": "sum:mongodb.opcounters.queryps{service:fabric-mongodb}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "q",
+                "alias": "queries"
+              }
+            ],
+            "display_type": "line"
+          },
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "u",
+                "query": "sum:mongodb.opcounters.updateps{service:fabric-mongodb}"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "u",
+                "alias": "updates"
+              }
+            ],
+            "display_type": "line"
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 13,
+        "width": 6,
+        "height": 3
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Xstore: terminal timeouts by store",
+        "show_legend": true,
+        "legend_layout": "auto",
+        "legend_columns": [
+          "avg",
+          "max",
+          "value"
+        ],
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "queries": [
+              {
+                "data_source": "metrics",
+                "name": "x",
+                "query": "sum:trace.xstore.transaction.errors{env:demo,service:*-xstore-pos} by {service}.as_count()"
+              }
+            ],
+            "formulas": [
+              {
+                "formula": "x"
+              }
+            ],
+            "display_type": "bars"
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 13,
+        "width": 6,
+        "height": 3
+      }
+    }
+  ]
+}

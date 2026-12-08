@@ -117,7 +117,8 @@ def test_failed_express_checkout_continues_the_rum_trace(traced):
 
     assert payment.get_tag("span.kind") == "client"
     assert payment.parent_id == server.span_id
-    assert payment.service == "knitwell-storefront-api"
+    # Each brand's site is its own service: LOFT's spans ship as loft-storefront-api.
+    assert payment.service == "loft-storefront-api"
     assert payment.get_tag("peer.service") == "payment-orchestrator"
     assert payment.get_tag("checkout.method") == "express"
     assert payment.error == 1
@@ -166,8 +167,9 @@ def test_rum_propagates_only_to_the_traced_paths(storefront):
     """index.html's allowedTracingUrls must name exactly TRACED_PATHS."""
     html = (STATIC / "index.html").read_text()
     assert "propagatorTypes: ['tracecontext']" in html
-    assert r"/^\/api\/(checkout|recs|assistant)$/" in html
-    assert set(storefront.TRACED_PATHS) == {"/api/checkout", "/api/recs", "/api/assistant"}
+    assert r"/^\/api\/(checkout|recs|assistant|product|product\/feedback)$/" in html
+    assert set(storefront.TRACED_PATHS) == {"/api/checkout", "/api/recs", "/api/assistant", "/api/product",
+                                            "/api/product/feedback"}
 
 
 def test_rum_service_stays_separate_from_the_api_service(storefront, monkeypatch):
@@ -223,6 +225,7 @@ def test_aap_blocked_request_keeps_its_brand_from_the_referer(storefront):
     child = Span("fastapi.serialize_response", parent_id=root.span_id, trace_id=root.trace_id)
     kept = storefront._drop_noise_filter().process_trace([root, child])
     assert [s.get_tag("brand") for s in kept] == ["chicos", "chicos"]
+    assert root.service == "chicos-storefront-api"
 
 
 def test_rum_continued_traces_still_report_the_storefront_host(storefront, monkeypatch):

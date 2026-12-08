@@ -630,6 +630,32 @@ The `synthetics` profile turns on (Makefile + UI) once
 
 ---
 
+## 6a5. Retail Fabric commerce, AI product content and store POS (2026-12-07)
+
+Real services on the `retail-storefront` profile (details: `verticals/retail/README.md`):
+`docker/fabric_commerce` (one image, `FABRIC_ROLE` cart|oms|pim, plus
+`content_agent.py`) on `retail-fabric-mongo` (Agent `mongo.d`, DBM), and
+`docker/knitwell_pos` (cloud POS pilot with RUM app "KnitWell Store POS", Xstore
+lanes, Playwright cashier). Lessons:
+- **One service per brand** is done in each service's TraceFilter (rename spans
+  whose service is the tracer's DD_SERVICE to `<brand>-storefront-api` /
+  `<brand>-cloud-pos` / `<brand>-xstore-pos`). Remote Configuration (AAP rules)
+  still targets the tracer's own DD_SERVICE. Anything keyed on the old shared
+  name breaks silently: the APM retention filter did (now widened, tenant-only).
+- **Every compose service with `build:` gets its own image**, so `build
+  retail-fabric-cart` does NOT refresh `retail-fabric-pim` or the content agent:
+  use `up -d --build <services>` for each one you changed.
+- `ml_obs.evaluation.*` carries `ml_app` but no span tags, hence one ml_app per
+  brand (`knitwell-content-<brand>`). `ml_obs.span.llm.total.cost` is in
+  nanodollars. `trace.<op>` is a distribution: avg latency is
+  `avg:trace.<op>{...}`; `trace.<op>.duration / hits` returns 0.
+- Low-volume eval monitors alert on a COUNT of failures, not a ratio (2 of 4 is 50%).
+- PyMongo returns nested datetimes: serialize recursively (`fabric._clean`).
+- Brand separation test (`tests/test_retail_brand_separation.py`) accepts a split
+  by a per-brand identity (`by {service}` over `*-cloud-pos`, `by {ml_app}` over
+  `knitwell-content-*`, span/RUM `@brand` or `service` facets).
+Tests: `tests/test_retail_fabric_content.py`.
+
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)
 
 **Datadog has no API to favorite/star a dashboard.** Favorites are a per-user

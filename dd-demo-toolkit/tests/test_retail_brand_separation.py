@@ -8,6 +8,13 @@ monitor groups by ``brand`` unless its source is brand-less by design (the
 shared data centers, the cross-brand model eval set, shared services whose
 spans carry no brand yet).
 
+A split by a per-brand IDENTITY counts too (2026-12-07): each brand's site and
+registers are their own service (`chicos-storefront-api`, `chicos-cloud-pos`,
+`talbots-xstore-pos`, RUM `chicos-storefront` / `chicos-store-pos`) and each
+brand's content agent its own LLM Observability app (`knitwell-content-chicos`),
+so `by {service}` / `by {ml_app}` over those (or a span/RUM group-by on
+`@brand` or `service`) keeps brands apart.
+
 Gaps this caught: Brand Command Center KPIs and live sessions blended all brands
 unlabeled, rec_eval_node was stamped brand:ann-taylor by round-robin, and the
 store SD-WAN tunnel monitor alerted per hostname without the brand.
@@ -28,6 +35,10 @@ _LABEL = re.compile(r"all brands|all eight brands|shared", re.IGNORECASE)
 _SKIP_TYPES = {"note", "image", "free_text", "manage_status"}
 # Sources with no brand dimension by design.
 _BRANDLESS_SOURCES = ("rec_eval_node", "corp_datacenter", "retail.app.")
+# Queries whose `service` / `ml_app` values are one per brand.
+_PER_BRAND_SOURCE = re.compile(r"knitwell-content-\*|service:\*-(storefront-api|cloud-pos|xstore-pos)|"
+                               r"KnitWell Store POS|KnitWell Storefront")
+_PER_BRAND_SPLIT = re.compile(r'by \{[^}]*\b(service|ml_app)\b|"facet": "(@brand|service)"')
 
 
 def _queries(definition):
@@ -58,7 +69,8 @@ def test_every_widget_keeps_brands_apart_or_says_it_does_not(path):
         if d["type"] in _SKIP_TYPES:
             continue
         qs = _queries(d)
-        splits = any(re.search(r"by \{[^}]*\bbrand\b", q) for q in qs)
+        splits = any(re.search(r"by \{[^}]*\bbrand\b", q) or '"facet": "@brand"' in q
+                     or (_PER_BRAND_SOURCE.search(q) and _PER_BRAND_SPLIT.search(q)) for q in qs)
         filters = any("$brand" in q for q in qs)
         labeled = bool(_LABEL.search(d.get("title", "")) or _LABEL.search(section))
         if not (splits or filters or labeled):
@@ -72,6 +84,7 @@ def test_monitors_group_by_brand_unless_source_is_brandless():
         m["name"]
         for m in monitors
         if not re.search(r"by \{[^}]*\bbrand\b", m["query"])
+        and not (_PER_BRAND_SOURCE.search(m["query"]) and _PER_BRAND_SPLIT.search(m["query"]))
         and not any(src in m["query"] for src in _BRANDLESS_SOURCES)
     ]
     assert missing == []

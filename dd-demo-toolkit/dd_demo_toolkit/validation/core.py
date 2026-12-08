@@ -127,7 +127,13 @@ NO_QUERY_TYPES = frozenset(
 # tests/test_dashboard_query_coverage.py.
 #   snmp.*            — Network Device Monitoring from datadog-agent-netsim
 #                       (retail-network profile: simulated store + DC devices)
-PLATFORM_METRIC_PREFIXES = frozenset({"otelcol", "postgresql", "care.companion", "snmp."})
+#   trace.*           — APM trace metrics from ddtrace-instrumented compose
+#                       services (retail storefronts, Fabric, store POS)
+#   ml_obs.*          — LLM Observability metrics from the LLM Obs SDK
+#                       (retail product-content agent, shopping assistant)
+#   mongodb.*         — Datadog Agent MongoDB integration (Fabric's MongoDB)
+PLATFORM_METRIC_PREFIXES = frozenset({"otelcol", "postgresql", "care.companion", "snmp.", "trace.", "ml_obs.",
+                                      "mongodb."})
 
 
 def iter_widgets(widgets: List[dict]) -> Iterator[Tuple[str, str, dict]]:

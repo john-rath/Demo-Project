@@ -869,8 +869,8 @@ def test_retail_p1_monitors_open_each_incident_and_all_are_service_scoped():
                               .read_text())["monitors"]
     p1 = {m["name"]: next(t for t in m["tags"] if t.startswith("incident_domain:"))
           for m in monitors if m.get("priority") == 1}
-    assert sorted(p1.values()) == ["incident_domain:checkout-release", "incident_domain:data-quality",
-                                   "incident_domain:fraud-security"], p1
+    assert sorted(p1.values()) == ["incident_domain:ai-recommendation-quality", "incident_domain:checkout-release",
+                                   "incident_domain:data-quality", "incident_domain:fraud-security"], p1
     unscoped = [m["name"] for m in monitors if not any(t.startswith("service:") for t in m["tags"])]
     assert not unscoped, unscoped
 
