@@ -821,6 +821,14 @@ services:
     # `synthetics` profile and only starts via `make up-synthetics`.
     volumes:
       - ./.secrets/synthetics-pl-config.json:/etc/datadog/synthetics-check-runner.json:ro
+    # Uncapped, it grew to 4.9 GB of the 8 GB Colima VM (2026-12-08): emulated
+    # Chrome runs went "unhealthy", were retried, and piled up Chrome processes
+    # until the whole VM thrashed (storefront checkout 0.7s -> 19s, the Agent
+    # timing out). Three concurrent tests carry 5 browser tests per 5 minutes plus
+    # the API tests; the memory cap keeps a runaway inside this container.
+    environment:
+      - DATADOG_WORKER_CONCURRENCY=3
+    mem_limit: 3g
     restart: unless-stopped
     profiles:
       - synthetics
