@@ -111,12 +111,14 @@ def edge_region(key: str | None, rnd=random, promo: bool = False) -> str:
     return _POPS[0]
 
 
-def session_key(cookies: dict, client_ip: str, user_agent: str) -> str:
-    """RUM's `_dd_s` cookie carries the session id; plain API clients fall back to IP + UA."""
+def session_key(cookies: dict, client_ip: str = "", user_agent: str = "") -> str:
+    """RUM's `_dd_s` cookie carries the session id. Plain API clients (one
+    container, one IP) get "" and so a weighted PoP per request: keying them by
+    IP would put a brand's whole API load on one PoP."""
     for part in (cookies.get("_dd_s") or "").split("&"):
         if part.startswith("id="):
             return part[3:]
-    return f"{client_ip}|{user_agent}" if client_ip else ""
+    return ""
 
 
 class Deployment:

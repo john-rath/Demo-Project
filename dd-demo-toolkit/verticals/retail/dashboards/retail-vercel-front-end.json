@@ -1294,7 +1294,7 @@
                   "response_format": "event_list",
                   "query": {
                     "data_source": "logs_stream",
-                    "query_string": "source:vercel @source:lambda status:(warn OR error) $brand",
+                    "query_string": "source:vercel @source:lambda (status:error OR @level:warning) $brand",
                     "indexes": [],
                     "storage": "hot"
                   },

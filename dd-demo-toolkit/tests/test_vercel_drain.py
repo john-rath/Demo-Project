@@ -80,6 +80,7 @@ def test_region_is_stable_per_session_and_covers_the_pops():
     seen = {vercel_drain.edge_region(f"s{i}") for i in range(2000)}
     assert seen == {p for p, _, _ in vercel_drain.EDGE_REGIONS}
     assert vercel_drain.session_key({"_dd_s": "rum=2&id=abc-123&created=1"}, "1.2.3.4", "ua") == "abc-123"
+    assert vercel_drain.session_key({}, "1.2.3.4", "python-urllib") == ""   # per-request PoP
 
 
 def test_incident_slows_only_chicos_in_cle1_then_rolls_back(tmp_path):
