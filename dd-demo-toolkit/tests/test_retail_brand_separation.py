@@ -5,8 +5,11 @@ KnitWell runs eight brands, and every view must keep them apart: a widget either
 splits by ``brand`` or follows the ``$brand`` template variable, or it says that
 it is an all-brands / shared view (in its title or its section header). A
 monitor groups by ``brand`` unless its source is brand-less by design (the
-shared data centers, the cross-brand model eval set, shared services whose
-spans carry no brand yet).
+shared data centers, the cross-brand model eval set) or is a service-wide
+ratio. ``retail.app.*`` carries a per-request brand (traces.request_dimensions),
+but at ~1 trace per service per tick a per-brand checkout-service error ratio
+would flap on single baseline errors, so that monitor stays service-wide; the
+incident's errors still land on its brand in APM.
 
 Gaps this caught: Brand Command Center KPIs and live sessions blended all brands
 unlabeled, rec_eval_node was stamped brand:ann-taylor by round-robin, and the
@@ -26,7 +29,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 _RETAIL = _ROOT / "verticals" / "retail"
 _LABEL = re.compile(r"all brands|all eight brands|shared", re.IGNORECASE)
 _SKIP_TYPES = {"note", "image", "free_text", "manage_status"}
-# Sources with no brand dimension by design.
+# Sources with no brand dimension by design, plus the service-wide retail.app.* ratio.
 _BRANDLESS_SOURCES = ("rec_eval_node", "corp_datacenter", "retail.app.")
 
 
