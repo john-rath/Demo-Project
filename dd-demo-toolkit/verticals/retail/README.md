@@ -211,6 +211,22 @@ One trace runs from a shopper's tap to the database:
   storefronts, Fabric, POS and AI content traces" indexes these services at
   100% (the dashboards' span widgets need it).
 
+## Real App & API Protection blocking (Chico's card testing)
+
+The AAP in-app WAF custom rule **"KnitWell: block card-testing botnet on
+checkout"** (id `f73e6546-3c44-4eb9-b465-58f4723942a1`, created 2026-12-07,
+tenant-only like the retention filter) matches `http.client_ip` in the bot's
+eight /16 ranges on `/api/checkout`, scoped to service `knitwell-storefront-api`
+(the tracer's own name: Remote Configuration targets it, not the per-brand
+rename) in env `demo`. It sits in **monitoring**. `retail-aap-controller`
+(`docker/knitwell_storefront/aap_controller.py`) switches it to **blocking** for
+the incident's `blocked` phase and back afterwards; Remote Configuration takes
+it to the tracer, so the bot's requests come back 403 with `@appsec.blocked:true`
+and the rule's history shows each switch. Shoppers come from compose-network
+IPs and never match. If the rule is deleted, the controller waits and says so.
+The workflow's own "act" step is still a no-op (unverified action ID); the
+controller stands in for it.
+
 ## Store and data-center network (Network Device Monitoring)
 
 On by default for the retail vertical (`retail-network` compose profile;
@@ -370,7 +386,7 @@ Timings apply only in `auto` mode; in `manual` mode each runs only when triggere
 |---|---|---|---|
 | `express_pay_flag_regression.py` | ~1–2 min | every 20–30 min | **LOFT web**: express-pay-v2 flag 0 → 50% → checkout failures ~35% → conversion drops ~3.2% → ~1.4% → rollback. Real LOFT RUM sessions on the flag fail at checkout too. |
 | `stale_inventory_recs.py` | ~15–17 min | every 30–40 min | **Talbots**: inventory feed goes 45 min stale → ~38% of AI recs out of stock → lift ~12% → ~1.5%, AI revenue −70% → backfill. CTR barely moves. Real Talbots PDPs show out-of-stock recs. |
-| `card_testing_attack.py` | ~31–34 min | every 40–50 min | **Chico's**: card-testing botnet → declines ~28% → App & API Protection blocking rule → declines back to ~4% → attack fades. |
+| `card_testing_attack.py` | ~31–34 min | every 40–50 min | **Chico's**: card-testing botnet → declines ~28% → App & API Protection blocking rule → declines back to ~4% → attack fades. The block is real: see "Real App & API Protection blocking" below. |
 
 LOFT's app, the stores, and every other brand stay at baseline during each
 incident. That isolation is what makes the RCA land.
