@@ -690,6 +690,23 @@ Tests: `tests/test_retail_fabric_content.py`.
   Server spans are `trace.fastapi.request` (`trace.http.request` is the httpx
   client side). Tests: `tests/test_retail_api_traffic.py`.
 
+## 6a7. Retail SLOs: per brand, time-slice, burn-rate alerts (2026-12-08)
+
+`verticals/retail/slos.yaml` expands to 351 SLOs: `matrices:` + `for_each:`
+(`resources/slos.expand_slos`, used by the manager and the validator) make one SLO
+per brand, `type: time_slice` sends `sli_specification.time_slice`, and
+`burn_rate_alert:` makes the SLO manager create a `slo alert` monitor on each count
+SLO (131) right after the SLO. Syntax and rules: STYLE_GUIDE §6. Lessons:
+- SLO teardown deletes the vertical's `slo alert` monitors before the SLOs, so an
+  alert can't hold its SLO (or linger, pointing at a deleted one), and
+  `GET /api/v1/slo` is now paged (`limit`/`offset`, 1000 per page): one vertical
+  is 351 SLOs, so an `--all-verticals` sweep can pass a page.
+- Targets come from 7-day actuals in AOP. Browser Synthetics journeys run ~80%
+  under Colima's emulated Chrome, so only `check_type:api` runs get an SLO.
+- The Vercel integration metrics were only hours old on 2026-12-08: a 7-day
+  scalar query on them returns nothing, a timeseries returns the points.
+Tests: `tests/test_slo_matrix_and_burn_rate.py`, `tests/test_retail_brand_separation.py`.
+
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)
 
 **Datadog has no API to favorite/star a dashboard.** Favorites are a per-user

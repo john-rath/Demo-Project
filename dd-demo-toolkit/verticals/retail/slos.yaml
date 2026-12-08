@@ -1,53 +1,918 @@
-# Retail SLOs — the leadership view. Count-based (`.as_count()` on numerator
-# and denominator) per STYLE_GUIDE §6, off the retail.* counters the simulator
-# emits. Each SLO has an aligned monitor in monitors.yaml.
+# Retail SLOs: front end (RUM, Vercel, Synthetics), back end (APM on the real
+# KnitWell services and the simulated commerce services), stores (POS, network),
+# data feeds, AI, and the shared data centers.
+#
+# KEEP BRANDS SEPARATE: anything with a per-brand source is one SLO PER BRAND
+# (`for_each: brand`), named "<Brand>: ..." and tagged `brand:<slug>`, so each
+# brand has its own error budget and burn-rate alert and the SLO list filters by
+# brand. A shared source (Fabric, the simulated services, the data centers, the
+# cross-brand eval set) is ONE SLO that says "All Brands" or "Shared" in its
+# name. `for_each` names a matrix below; `${key}` takes the row's value.
+#
+# TYPES
+# - metric (count): good events / all events, both `.as_count()` (STYLE_GUIDE
+#   §6). These carry `burn_rate_alert: *burn`, the aligned monitor: a 1h/5m
+#   multi-window burn-rate alert at 14.4x (the month's budget gone in ~2 days),
+#   created by the SLO manager with the SLO's ID and tags.
+# - time_slice: the share of 5-minute slices where a gauge or latency meets a
+#   threshold (no percentiles: team preference, `avg`/`max`/`min` only). Missing
+#   data counts as uptime, so low-volume brands don't burn on silence. The SLO
+#   list's burn-rate indicator covers these; the ones on a monitored signal
+#   (conversion, POS auth, sync lag, feed freshness, ...) share that monitor's
+#   threshold.
+#
+# TARGETS are set from 7-day actuals in the AOP org (2026-12-08), below the
+# baseline so a healthy brand is green and an incident brand visibly burns:
+# e.g. web checkout runs ~98.4% (LOFT ~97.6%, the express-pay brand), storefront
+# checkout API 93.7-99.9% across brands, API Synthetics ~98.5%. Browser
+# Synthetics journeys are left out on purpose: under Colima's emulated Chrome
+# they fail ~20% of runs for reasons that aren't the shop's.
+#
+# Units: RUM and Vercel durations are nanoseconds and trace.* durations are
+# seconds; the time-slice formula converts to ms/s so thresholds read plainly.
+
+burn_rate_alert: &burn
+  threshold: 14.4
+  long_window: "1h"
+  short_window: "5m"
+  priority: 3
+  name: "[Retail] SLO Burn: ${slo_name}"
+  message: "🔥 ${slo_name} is spending its 30-day error budget 14.4x faster than it can sustain, over the last hour and still over the last 5 minutes. At this pace the month's budget is gone in about two days. Open the SLO to see when the bad events started, then the service in APM, RUM or Synthetics."
+
+matrices:
+  brand: &brands
+    - {brand: ann-taylor, brand_name: "Ann Taylor"}
+    - {brand: loft, brand_name: "LOFT"}
+    - {brand: talbots, brand_name: "Talbots"}
+    - {brand: chicos, brand_name: "Chico's"}
+    - {brand: whbm, brand_name: "White House Black Market"}
+    - {brand: soma, brand_name: "Soma"}
+    - {brand: lane-bryant, brand_name: "Lane Bryant"}
+    - {brand: haven-well-within, brand_name: "Haven Well Within"}
+  # Brands piloting the cloud POS (RUM app "KnitWell Store POS", <brand>-cloud-pos).
+  cloud_pos_brand:
+    - {brand: chicos, brand_name: "Chico's"}
+    - {brand: whbm, brand_name: "White House Black Market"}
+    - {brand: soma, brand_name: "Soma"}
+  # Brands still on Oracle Xstore lanes (<brand>-xstore-pos).
+  xstore_brand:
+    - {brand: ann-taylor, brand_name: "Ann Taylor"}
+    - {brand: loft, brand_name: "LOFT"}
+    - {brand: talbots, brand_name: "Talbots"}
+    - {brand: lane-bryant, brand_name: "Lane Bryant"}
+    - {brand: haven-well-within, brand_name: "Haven Well Within"}
+  # Candidate recommender models, scored on the one cross-brand eval set.
+  eval_model:
+    - {model: claude-sonnet-4-5}
+    - {model: gpt-4o}
+    - {model: gpt-4o-mini}
 
 slos:
 
-  - name: "Retail Web Checkout Success ≥ 99%"
-    description: "Of every web checkout attempt across all eight brands, at least 99% must complete over a rolling 30-day window. This is the revenue promise; the express-pay flag rollout is what burns it."
+  # ===================================================================
+  # FRONT END: real shoppers in RUM ("KnitWell Storefront", service <brand>-storefront)
+  # ===================================================================
+
+  - name: "${brand_name}: Storefront Error-Free Page Views ≥ 96%"
+    for_each: brand
+    description: "Share of ${brand_name} storefront page views with no JavaScript or network error, from RUM. The shopper-side view of every incident: a failing API shows up here before anyone reads a log."
     type: metric
-    target: 99.0
+    target: 96.0
     timeframe: "30d"
     query:
-      numerator: "sum:retail.checkout.orders_total{device_type:web_storefront}.as_count()"
-      denominator: "sum:retail.checkout.orders_total{device_type:web_storefront}.as_count() + sum:retail.checkout.failures_total{device_type:web_storefront}.as_count()"
-    tags:
-      - "team:backend-engineering"
-      - "incident_domain:checkout-release"
+      numerator: "sum:rum.measure.view.error_free{service:${brand}-storefront}.as_count()"
+      denominator: "sum:rum.measure.view{service:${brand}-storefront}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:checkout-release"]
 
-  - name: "Retail App Checkout Success ≥ 99%"
-    description: "Of every mobile-app checkout attempt across all eight brands, at least 99% must complete over a rolling 30-day window."
+  - name: "${brand_name}: Storefront Browser API Calls Succeed ≥ 95%"
+    for_each: brand
+    description: "Share of the ${brand_name} storefront's fetch/XHR calls (catalog, recs, cart, checkout) that the browser saw succeed, from RUM resource traces. Catches what the back end never logs: CORS, timeouts, edge errors."
     type: metric
-    target: 99.0
+    target: 95.0
     timeframe: "30d"
     query:
-      numerator: "sum:retail.checkout.orders_total{device_type:mobile_app}.as_count()"
-      denominator: "sum:retail.checkout.orders_total{device_type:mobile_app}.as_count() + sum:retail.checkout.failures_total{device_type:mobile_app}.as_count()"
-    tags:
-      - "team:mobile-engineering"
-      - "incident_domain:checkout-release"
+      numerator: "sum:trace.browser.request.hits{service:${brand}-storefront}.as_count() - sum:trace.browser.request.errors{service:${brand}-storefront}.as_count()"
+      denominator: "sum:trace.browser.request.hits{service:${brand}-storefront}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
 
-  - name: "Checkout Service Availability ≥ 99.5%"
-    description: "checkout-service requests that succeed, across every brand and channel, over a rolling 30-day window."
+  - name: "${brand_name}: Storefront LCP Under 2.5s"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s average Largest Contentful Paint stays under Google's 2.5s 'good' line, from RUM. Slow product imagery or a heavy deploy shows here first."
+    type: time_slice
+    target: 95.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:rum.measure.view.largest_contentful_paint{service:${brand}-storefront}"
+      formula: "query1 / 1000000"
+      comparator: "<"
+      threshold: 2500
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
+
+  - name: "${brand_name}: Storefront INP Under 200ms"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s average Interaction to Next Paint stays under 200ms (Core Web Vitals 'good'): the page answers taps and clicks promptly."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:rum.measure.view.interaction_to_next_paint{service:${brand}-storefront}"
+      formula: "query1 / 1000000"
+      comparator: "<"
+      threshold: 200
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
+
+  - name: "${brand_name}: Storefront Layout Stability (CLS Under 0.1)"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s average Cumulative Layout Shift stays under 0.1 (Core Web Vitals 'good'): no buttons jumping under the shopper's thumb."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:rum.measure.view.cumulative_layout_shift{service:${brand}-storefront}"
+      comparator: "<"
+      threshold: 0.1
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
+
+  - name: "${brand_name}: Storefront Page Load Under 3s"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s average RUM view loading time stays under 3s."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:rum.measure.view.loading_time{service:${brand}-storefront}"
+      formula: "query1 / 1000000"
+      comparator: "<"
+      threshold: 3000
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
+
+  # ===================================================================
+  # FRONT END: the edge (Vercel integration, project <brand>-storefront)
+  # ===================================================================
+
+  - name: "${brand_name}: Vercel Functions Succeed ≥ 99.5%"
+    for_each: brand
+    description: "Share of ${brand_name}'s Vercel Function invocations (product, recs, checkout, assistant) that don't error, from the Vercel integration."
     type: metric
     target: 99.5
     timeframe: "30d"
     query:
-      numerator: "sum:retail.app.requests_total{service_name:checkout-service}.as_count() - sum:retail.app.errors_total{service_name:checkout-service}.as_count()"
-      denominator: "sum:retail.app.requests_total{service_name:checkout-service}.as_count()"
-    tags:
-      - "team:backend-engineering"
-      - "incident_domain:checkout-release"
+      numerator: "sum:vercel.functions.invocations{brand:${brand}}.as_count() - sum:vercel.functions.errors{brand:${brand}}.as_count()"
+      denominator: "sum:vercel.functions.invocations{brand:${brand}}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
 
-  - name: "AI Gateway Requests Within Policy ≥ 97%"
-    description: "Share of AI gateway requests that pass policy (not blocked for prompt injection, PII or abuse) over 30 days. A falling number means abuse or a misconfigured guardrail."
+  - name: "${brand_name}: Vercel Checkout Function Under 2s"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s /api/checkout Vercel Function averages under 2s, the same line as the 'Checkout Function Slow in One Region' monitor."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "max:vercel.functions.duration{brand:${brand},resource_name:/api/checkout}"
+      formula: "query1 / 1000000"
+      comparator: "<"
+      threshold: 2000
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:edge-delivery"]
+
+  - name: "${brand_name}: Vercel Recommendations Function Under 1.5s"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s /api/recs Vercel Function averages under 1.5s, so 'complete the look' renders before the shopper scrolls past it."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:vercel.functions.duration{brand:${brand},resource_name:/api/recs}"
+      formula: "query1 / 1000000"
+      comparator: "<"
+      threshold: 1500
+    tags: ["brand:${brand}", "service:${brand}-storefront", "team:frontend-engineering", "incident_domain:ai-recommendation-quality"]
+
+  # ===================================================================
+  # FRONT END: Synthetics (private location "KnitWell Stores Lab")
+  # ===================================================================
+
+  - name: "${brand_name}: Synthetic Checkout API Uptime ≥ 98%"
+    for_each: brand
+    description: "Share of ${brand_name}'s scheduled Synthetics API checkout runs (standard pay, plus the multistep journey where the brand has one) that pass. The outside-in answer to 'can a customer buy right now'."
+    type: metric
+    target: 98.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:synthetics.test_runs{service:knitwell-storefront,brand:${brand},check_type:api,status:success}.as_count()"
+      denominator: "sum:synthetics.test_runs{service:knitwell-storefront,brand:${brand},check_type:api}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:knitwell-storefront", "team:frontend-engineering", "incident_domain:checkout-release"]
+
+  # ===================================================================
+  # BACK END: each brand's storefront API (ddtrace, service <brand>-storefront-api)
+  # ===================================================================
+
+  - name: "${brand_name}: Storefront API Availability ≥ 98%"
+    for_each: brand
+    description: "Share of requests to ${brand_name}'s storefront API (every endpoint) that don't error, from APM trace metrics."
+    type: metric
+    target: 98.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-storefront-api}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:${brand}-storefront-api}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-storefront-api}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-storefront-api", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "${brand_name}: Checkout API Success ≥ 95%"
+    for_each: brand
+    description: "Share of ${brand_name}'s POST /api/checkout requests that succeed, from APM. The express-pay rotation lands on one brand at a time, so the brand it hit is the one burning."
+    type: metric
+    target: 95.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-storefront-api,resource_name:post_/api/checkout}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:${brand}-storefront-api,resource_name:post_/api/checkout}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-storefront-api,resource_name:post_/api/checkout}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-storefront-api", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "${brand_name}: Checkout API Under 2s"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s POST /api/checkout averages under 2s, from APM."
+    type: time_slice
+    target: 97.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:trace.fastapi.request{env:demo,service:${brand}-storefront-api,resource_name:post_/api/checkout}"
+      comparator: "<"
+      threshold: 2
+    tags: ["brand:${brand}", "service:${brand}-storefront-api", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "${brand_name}: Product API Under 500ms"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s GET /api/product (the product detail page) averages under 500ms, from APM."
+    type: time_slice
+    target: 97.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:trace.fastapi.request{env:demo,service:${brand}-storefront-api,resource_name:get_/api/product}"
+      comparator: "<"
+      threshold: 0.5
+    tags: ["brand:${brand}", "service:${brand}-storefront-api", "team:backend-engineering"]
+
+  # ===================================================================
+  # BUSINESS: checkout outcomes per channel (simulated storefront fleet)
+  # ===================================================================
+
+  - name: "${brand_name}: Web Checkout Success ≥ 98%"
+    for_each: brand
+    description: "Of every ${brand_name} web checkout attempt, at least 98% must complete. This is the revenue promise; the express-pay flag rollout is what burns it."
+    type: metric
+    target: 98.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.checkout.orders_total{device_type:web_storefront,brand:${brand}}.as_count()"
+      denominator: "sum:retail.checkout.orders_total{device_type:web_storefront,brand:${brand}}.as_count() + sum:retail.checkout.failures_total{device_type:web_storefront,brand:${brand}}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:checkout-service", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "${brand_name}: App Checkout Success ≥ 98.5%"
+    for_each: brand
+    description: "Of every ${brand_name} mobile-app checkout attempt, at least 98.5% must complete."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.checkout.orders_total{device_type:mobile_app,brand:${brand}}.as_count()"
+      denominator: "sum:retail.checkout.orders_total{device_type:mobile_app,brand:${brand}}.as_count() + sum:retail.checkout.failures_total{device_type:mobile_app,brand:${brand}}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:mobile-bff", "team:mobile-engineering", "incident_domain:checkout-release"]
+
+  - name: "${brand_name}: Web Conversion Rate Above 2.2%"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s web conversion rate holds above 2.2%, the 'Storefront Conversion Rate Drop' monitor's line (baseline is ~3.2%)."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront,brand:${brand}}"
+      comparator: ">"
+      threshold: 2.2
+    tags: ["brand:${brand}", "service:storefront-bff", "team:product", "incident_domain:checkout-release"]
+
+  # ===================================================================
+  # AI: product content agent (LLM Observability, ml_app knitwell-content-<brand>)
+  # ===================================================================
+
+  - name: "${brand_name}: AI Product Copy Attribute Accuracy ≥ 88%"
+    for_each: brand
+    description: "Share of ${brand_name}'s AI-written product descriptions that pass the attribute-accuracy eval (no invented fiber, fit or care claims), from LLM Observability."
+    type: metric
+    target: 88.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:ml_obs.evaluation.count{ml_app:knitwell-content-${brand},evaluation_name:attribute_accuracy,value:pass}.as_count()"
+      denominator: "sum:ml_obs.evaluation.count{ml_app:knitwell-content-${brand},evaluation_name:attribute_accuracy}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:product-content-agent", "team:ai-platform", "incident_domain:ai-governance"]
+
+  - name: "${brand_name}: AI Product Copy Compliance ≥ 99%"
+    for_each: brand
+    description: "Share of ${brand_name}'s AI-written product descriptions that pass the compliance eval (no health claims, no competitor names, FTC-safe language)."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:ml_obs.evaluation.count{ml_app:knitwell-content-${brand},evaluation_name:compliance,value:pass}.as_count()"
+      denominator: "sum:ml_obs.evaluation.count{ml_app:knitwell-content-${brand},evaluation_name:compliance}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:product-content-agent", "team:ai-platform", "incident_domain:ai-governance"]
+
+  - name: "${brand_name}: AI Product Copy Helpful to Shoppers ≥ 75%"
+    for_each: brand
+    description: "Share of ${brand_name} shopper thumbs (helpful / not helpful) on AI-written product copy that are 'helpful', from LLM Observability user feedback."
+    type: metric
+    target: 75.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:ml_obs.evaluation.count{ml_app:knitwell-content-${brand},evaluation_name:shopper_feedback,value:helpful}.as_count()"
+      denominator: "sum:ml_obs.evaluation.count{ml_app:knitwell-content-${brand},evaluation_name:shopper_feedback}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:product-content-agent", "team:ai-platform", "incident_domain:ai-governance"]
+
+  # ===================================================================
+  # AI: recommender and gateway (simulated per-brand nodes)
+  # ===================================================================
+
+  - name: "${brand_name}: AI Gateway Requests Within Policy ≥ 97%"
+    for_each: brand
+    description: "Share of ${brand_name}'s AI gateway requests that pass policy (not blocked for prompt injection, PII or abuse). A falling number means abuse or a misconfigured guardrail."
     type: metric
     target: 97.0
     timeframe: "30d"
     query:
-      numerator: "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node}.as_count() - sum:retail.ai_gateway.policy_blocks_total{device_type:ai_gateway_node}.as_count()"
-      denominator: "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node}.as_count()"
-    tags:
-      - "team:ai-platform"
-      - "incident_domain:ai-governance"
+      numerator: "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node,brand:${brand}}.as_count() - sum:retail.ai_gateway.policy_blocks_total{device_type:ai_gateway_node,brand:${brand}}.as_count()"
+      denominator: "sum:retail.ai_gateway.requests_total{device_type:ai_gateway_node,brand:${brand}}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:ai-gateway", "team:ai-platform", "incident_domain:ai-governance"]
+
+  - name: "${brand_name}: Recommender Latency Under 1s"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s product recommender answers in under 1s on average."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.ai.rec_latency_ms{device_type:rec_engine_node,brand:${brand}}"
+      comparator: "<"
+      threshold: 1000
+    tags: ["brand:${brand}", "service:product-recommendation-service", "team:ai-platform", "incident_domain:ai-recommendation-quality"]
+
+  - name: "${brand_name}: Recommendations Grounded on In-Stock Inventory"
+    for_each: brand
+    description: "Share of 5-minute windows where under 15% of ${brand_name}'s recommendations point at out-of-stock SKUs (baseline ~3%), the 'Recommendations Grounded on Out-of-Stock Inventory' monitor's line. A stale inventory feed burns it."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.ai.rec_out_of_stock_pct{device_type:rec_engine_node,brand:${brand}}"
+      comparator: "<"
+      threshold: 15
+    tags: ["brand:${brand}", "service:product-recommendation-service", "team:ai-platform", "incident_domain:ai-recommendation-quality"]
+
+  - name: "${brand_name}: Recommendation Conversion Lift Above 5%"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s recommendations lift conversion by more than 5% over control (baseline ~12%), the 'Recommendation Conversion Lift Below Target' monitor's line."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.ai.rec_conversion_lift_pct{device_type:rec_engine_node,brand:${brand}}"
+      comparator: ">"
+      threshold: 5
+    tags: ["brand:${brand}", "service:product-recommendation-service", "team:ai-platform", "incident_domain:ai-recommendation-quality"]
+
+  # ===================================================================
+  # SECURITY: edge payment health (simulated WAF edge per brand)
+  # ===================================================================
+
+  - name: "${brand_name}: Payment Decline Rate Under 8%"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s checkout payment decline rate stays under 8%, the 'Payment Decline Rate Spiking' monitor's line. Card testing burns it."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.security.payment_decline_pct{device_type:waf_edge_node,brand:${brand}}"
+      comparator: "<"
+      threshold: 8
+    tags: ["brand:${brand}", "service:storefront-bff", "team:security", "incident_domain:fraud-security"]
+
+  # ===================================================================
+  # STORES: POS and in-store endpoints (simulated estate, every region)
+  # max/min across regions, so one bad region is enough to count the slice bad.
+  # ===================================================================
+
+  - name: "${brand_name}: POS Payment Authorization Under 650ms"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region authorizes in-store card payments in under 650ms on average, the 'POS Payment Authorization Slow' monitor's line."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "max:retail.pos.payment_auth_latency_ms{device_type:pos_store_cluster,brand:${brand}}"
+      comparator: "<"
+      threshold: 650
+    tags: ["brand:${brand}", "service:pos-store-gateway", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Store-to-OMS Sync Under 80s"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region syncs store sales to order management within 80s, the 'Store-to-OMS Inventory Sync Lagging' monitor's line. Lag here oversells online."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "max:retail.pos.store_sync_lag_sec{device_type:pos_store_cluster,brand:${brand}}"
+      comparator: "<"
+      threshold: 80
+    tags: ["brand:${brand}", "service:pos-store-gateway", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: BOPIS Orders Ready On Time Above 85%"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region has more than 85% of buy-online-pick-up-in-store orders ready by the promised time."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.pos.bopis_ready_on_time_pct{device_type:pos_store_cluster,brand:${brand}}"
+      comparator: ">"
+      threshold: 85
+    tags: ["brand:${brand}", "service:pos-store-gateway", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: POS Lanes Online Above 98%"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region has more than 98% of its Xstore lanes online."
+    type: time_slice
+    target: 99.5
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.pos_lane.lanes_online_pct{device_type:pos_lane,brand:${brand}}"
+      comparator: ">"
+      threshold: 98
+    tags: ["brand:${brand}", "service:pos-store-gateway", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Payment Terminals Online Above 98.5%"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region has more than 98.5% of its Verifone PIN pads online."
+    type: time_slice
+    target: 99.5
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.payment_terminal.online_pct{device_type:payment_terminal,brand:${brand}}"
+      comparator: ">"
+      threshold: 98.5
+    tags: ["brand:${brand}", "service:payment-orchestrator", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: RFID Inventory Accuracy Above 95%"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region's item-level RFID inventory accuracy is above 95%. BOPIS and ship-from-store promises depend on it."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.rfid.inventory_accuracy_pct{device_type:rfid_reader,brand:${brand}}"
+      comparator: ">"
+      threshold: 95
+    tags: ["brand:${brand}", "service:inventory-availability-api", "team:pos-engineering", "incident_domain:store-operations"]
+
+  # ===================================================================
+  # STORES: network (simulated estate + NDM sample stores)
+  # ===================================================================
+
+  - name: "${brand_name}: Stores Online Above 98.5%"
+    for_each: brand
+    description: "Share of 5-minute windows where every ${brand_name} region has more than 98.5% of its stores reachable over SD-WAN."
+    type: time_slice
+    target: 99.5
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.store_network.stores_online_pct{device_type:store_sdwan_edge,brand:${brand}}"
+      comparator: ">"
+      threshold: 98.5
+    tags: ["brand:${brand}", "service:pos-store-gateway", "team:network-engineering", "incident_domain:store-network"]
+
+  - name: "${brand_name}: Sample Store SD-WAN Tunnel to DC1 Up"
+    for_each: brand
+    description: "Share of 5-minute windows where the ${brand_name} sample store's FortiGate IPsec tunnel to the DC1 hub reports up (status 2), from NDM. Same signal as the 'Store SD-WAN Tunnel to DC1 Hub Down' monitor."
+    type: time_slice
+    target: 99.5
+    timeframe: "30d"
+    time_slice:
+      query: "min:snmp.fgVpnTunEntStatus{category:store_network,vpn_tunnel:hub1-inet,brand:${brand}}"
+      comparator: ">="
+      threshold: 2
+    tags: ["brand:${brand}", "service:pos-store-gateway", "team:network-engineering", "incident_domain:store-network"]
+
+  # ===================================================================
+  # DATA: the feeds the storefront and recommender depend on, and OMS
+  # ===================================================================
+
+  - name: "${brand_name}: Data Feeds Fresh Within 20 Minutes"
+    for_each: brand
+    description: "Share of 5-minute windows where all four of ${brand_name}'s feeds (catalog, pricing, inventory, customer-360) landed within the last 20 minutes, the 'Data Feed Freshness SLO Breach' monitor's line."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "max:retail.data.freshness_min{device_type:data_pipeline,brand:${brand}}"
+      comparator: "<"
+      threshold: 20
+    tags: ["brand:${brand}", "service:product-recommendation-service", "team:data-engineering", "incident_domain:data-quality"]
+
+  - name: "${brand_name}: Data Feed Null Rate Under 1.5%"
+    for_each: brand
+    description: "Share of 5-minute windows where none of ${brand_name}'s four feeds has more than 1.5% null values, the 'Data Feed Null Rate Elevated' monitor's line."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "max:retail.data.null_rate_pct{device_type:data_pipeline,brand:${brand}}"
+      comparator: "<"
+      threshold: 1.5
+    tags: ["brand:${brand}", "service:product-recommendation-service", "team:data-engineering", "incident_domain:data-quality"]
+
+  - name: "${brand_name}: Order Fulfillment SLA Above 92%"
+    for_each: brand
+    description: "Share of 5-minute windows where more than 92% of ${brand_name}'s orders are fulfilled within their promised SLA, from order management."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.oms.fulfillment_sla_pct{device_type:oms_node,brand:${brand}}"
+      comparator: ">"
+      threshold: 92
+    tags: ["brand:${brand}", "service:order-management-service", "team:backend-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Inventory Availability Sync Under 3 Minutes"
+    for_each: brand
+    description: "Share of 5-minute windows where ${brand_name}'s store and DC inventory reaches the availability API within 3 minutes, so the site doesn't promise what the store just sold."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.inventory.sync_lag_sec{device_type:oms_node,brand:${brand}}"
+      comparator: "<"
+      threshold: 180
+    tags: ["brand:${brand}", "service:inventory-availability-api", "team:backend-engineering", "incident_domain:store-operations"]
+
+  # ===================================================================
+  # STORES: cloud POS pilot (Chico's, WHBM, Soma)
+  # ===================================================================
+
+  - name: "${brand_name}: Cloud POS Tender Success ≥ 98.5%"
+    for_each: cloud_pos_brand
+    description: "Share of ${brand_name} cloud POS tenders (card, gift card, wallet) that complete, from APM on ${brand}-cloud-pos. A failed tender is a customer standing at the register."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-cloud-pos,resource_name:post_/api/pos/tender}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:${brand}-cloud-pos,resource_name:post_/api/pos/tender}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-cloud-pos,resource_name:post_/api/pos/tender}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-cloud-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Cloud POS API Availability ≥ 99%"
+    for_each: cloud_pos_brand
+    description: "Share of all ${brand_name} cloud POS API requests (scan, tender, pickups) that don't error, from APM."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-cloud-pos}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:${brand}-cloud-pos}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:${brand}-cloud-pos}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-cloud-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Cloud POS Tender Under 2s"
+    for_each: cloud_pos_brand
+    description: "Share of 5-minute windows where ${brand_name}'s cloud POS tender averages under 2s, from APM."
+    type: time_slice
+    target: 97.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:trace.fastapi.request{env:demo,service:${brand}-cloud-pos,resource_name:post_/api/pos/tender}"
+      comparator: "<"
+      threshold: 2
+    tags: ["brand:${brand}", "service:${brand}-cloud-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Store POS Error-Free Screens ≥ 98.5%"
+    for_each: cloud_pos_brand
+    description: "Share of ${brand_name} cashier screen views in the cloud POS with no error, from RUM (KnitWell Store POS, service ${brand}-store-pos)."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:rum.measure.view.error_free{service:${brand}-store-pos}.as_count()"
+      denominator: "sum:rum.measure.view{service:${brand}-store-pos}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-store-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Store POS Browser API Calls Succeed ≥ 98.5%"
+    for_each: cloud_pos_brand
+    description: "Share of the ${brand_name} cloud POS register's calls to the POS API that the browser saw succeed, from RUM resource traces."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.browser.request.hits{service:${brand}-store-pos}.as_count() - sum:trace.browser.request.errors{service:${brand}-store-pos}.as_count()"
+      denominator: "sum:trace.browser.request.hits{service:${brand}-store-pos}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-store-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Store POS Screen Load Under 2s"
+    for_each: cloud_pos_brand
+    description: "Share of 5-minute windows where ${brand_name}'s cloud POS screens load in under 2s on average, from RUM."
+    type: time_slice
+    target: 98.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:rum.measure.view.loading_time{service:${brand}-store-pos}"
+      formula: "query1 / 1000000"
+      comparator: "<"
+      threshold: 2000
+    tags: ["brand:${brand}", "service:${brand}-store-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  # ===================================================================
+  # STORES: Oracle Xstore lanes (Ann Taylor, LOFT, Talbots, Lane Bryant, Haven)
+  # ===================================================================
+
+  - name: "${brand_name}: Xstore POS Sale Success ≥ 96.5%"
+    for_each: xstore_brand
+    description: "Share of ${brand_name}'s Xstore register sales that complete, from APM on ${brand}-xstore-pos (offline store-and-forward sales count as complete)."
+    type: metric
+    target: 96.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.xstore.transaction.hits{env:demo,service:${brand}-xstore-pos,resource_name:pos_sale}.as_count() - sum:trace.xstore.transaction.errors{env:demo,service:${brand}-xstore-pos,resource_name:pos_sale}.as_count()"
+      denominator: "sum:trace.xstore.transaction.hits{env:demo,service:${brand}-xstore-pos,resource_name:pos_sale}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-xstore-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Xstore BOPIS Pickup Success ≥ 98.5%"
+    for_each: xstore_brand
+    description: "Share of ${brand_name}'s buy-online-pick-up-in-store handoffs at the Xstore register that complete, from APM."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.xstore.transaction.hits{env:demo,service:${brand}-xstore-pos,resource_name:bopis_pickup}.as_count() - sum:trace.xstore.transaction.errors{env:demo,service:${brand}-xstore-pos,resource_name:bopis_pickup}.as_count()"
+      denominator: "sum:trace.xstore.transaction.hits{env:demo,service:${brand}-xstore-pos,resource_name:bopis_pickup}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["brand:${brand}", "service:${brand}-xstore-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "${brand_name}: Xstore POS Sale Under 5s"
+    for_each: xstore_brand
+    description: "Share of 5-minute windows where ${brand_name}'s Xstore register sale (scan to receipt) averages under 5s, from APM."
+    type: time_slice
+    target: 97.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:trace.xstore.transaction{env:demo,service:${brand}-xstore-pos,resource_name:pos_sale}"
+      comparator: "<"
+      threshold: 5
+    tags: ["brand:${brand}", "service:${brand}-xstore-pos", "team:pos-engineering", "incident_domain:store-operations"]
+
+  # ===================================================================
+  # BACK END, ALL BRANDS: Fabric commerce (real, shared by every brand)
+  # ===================================================================
+
+  - name: "All Brands: Fabric Cart API Availability ≥ 99.5%"
+    description: "Share of Fabric cart API requests (create cart, checkout) that succeed, shared by all eight brands. Per-brand impact: the @brand span tag in APM."
+    type: metric
+    target: 99.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:fabric-cart-api}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:fabric-cart-api}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:fabric-cart-api}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:fabric-cart-api", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "All Brands: Fabric OMS Availability ≥ 99.9%"
+    description: "Share of Fabric order management requests (create order, status, pickup) that succeed, shared by all eight brands."
+    type: metric
+    target: 99.9
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:fabric-oms}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:fabric-oms}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:fabric-oms}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:fabric-oms", "team:backend-engineering", "incident_domain:store-operations"]
+
+  - name: "All Brands: Fabric Product Catalog (PIM) Availability ≥ 99.9%"
+    description: "Share of Fabric PIM requests (product reads, AI content writes) that succeed, shared by all eight brands."
+    type: metric
+    target: 99.9
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.fastapi.request.hits{env:demo,service:fabric-pim}.as_count() - sum:trace.fastapi.request.errors{env:demo,service:fabric-pim}.as_count()"
+      denominator: "sum:trace.fastapi.request.hits{env:demo,service:fabric-pim}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:fabric-pim", "team:backend-engineering"]
+
+  - name: "All Brands: Fabric Cart Checkout Under 500ms"
+    description: "Share of 5-minute windows where Fabric's cart checkout (POST /v2/carts/{id}/checkout) averages under 500ms, shared by all eight brands."
+    type: time_slice
+    target: 97.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:trace.fastapi.request{env:demo,service:fabric-cart-api,resource_name:post_/v2/carts/_cart_id_/checkout}"
+      comparator: "<"
+      threshold: 0.5
+    tags: ["service:fabric-cart-api", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  # ===================================================================
+  # BACK END, ALL BRANDS: simulated commerce services (shared platform, APM)
+  # ===================================================================
+
+  - name: "All Brands: Checkout Service Availability ≥ 97%"
+    description: "checkout-service requests that succeed, across every brand and channel. Shared service: the express-pay rotation burns it whichever brand it lands on (7-day actual ~96.9% with the rotation running)."
+    type: metric
+    target: 97.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:retail.app.requests_total{service_name:checkout-service}.as_count() - sum:retail.app.errors_total{service_name:checkout-service}.as_count()"
+      denominator: "sum:retail.app.requests_total{service_name:checkout-service}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:checkout-service", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "All Brands: Payment Orchestrator Availability ≥ 99.5%"
+    description: "Share of payment authorization and tokenization requests that succeed, for web, app and store, all eight brands."
+    type: metric
+    target: 99.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:payment-orchestrator}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:payment-orchestrator}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:payment-orchestrator}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:payment-orchestrator", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "All Brands: Inventory Availability API Availability ≥ 99.5%"
+    description: "Share of real-time store and DC availability lookups (ship-to-home, BOPIS) that succeed, all eight brands."
+    type: metric
+    target: 99.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:inventory-availability-api}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:inventory-availability-api}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:inventory-availability-api}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:inventory-availability-api", "team:backend-engineering", "incident_domain:store-operations"]
+
+  - name: "All Brands: Order Management Service Availability ≥ 99.5%"
+    description: "Share of order creation and status requests that succeed, all eight brands."
+    type: metric
+    target: 99.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:order-management-service}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:order-management-service}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:order-management-service}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:order-management-service", "team:backend-engineering", "incident_domain:store-operations"]
+
+  - name: "All Brands: Storefront BFF Availability ≥ 98.5%"
+    description: "Share of web storefront backend-for-frontend requests (search, PDP, add to cart) that succeed, shared by all eight brand sites."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:storefront-bff}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:storefront-bff}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:storefront-bff}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:storefront-bff", "team:backend-engineering", "incident_domain:checkout-release"]
+
+  - name: "All Brands: Mobile BFF Availability ≥ 98.5%"
+    description: "Share of iOS and Android app backend-for-frontend requests (home feed, add to cart) that succeed, all eight brand apps."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:mobile-bff}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:mobile-bff}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:mobile-bff}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:mobile-bff", "team:mobile-engineering", "incident_domain:checkout-release"]
+
+  - name: "All Brands: POS Store Gateway Availability ≥ 99%"
+    description: "Share of store POS gateway requests (transactions, returns, store-to-OMS sync) that succeed, every store of every brand."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:pos-store-gateway}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:pos-store-gateway}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:pos-store-gateway}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:pos-store-gateway", "team:pos-engineering", "incident_domain:store-operations"]
+
+  - name: "All Brands: Product Recommendation Service Availability ≥ 98.5%"
+    description: "Share of LLM recommendation requests ('complete the look', size and fit, gifting) that succeed, all eight brands."
+    type: metric
+    target: 98.5
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:product-recommendation-service}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:product-recommendation-service}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:product-recommendation-service}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:product-recommendation-service", "team:ai-platform", "incident_domain:ai-recommendation-quality"]
+
+  - name: "All Brands: AI Gateway Availability ≥ 99%"
+    description: "Share of model calls through the AI gateway (routing, caching, guardrails) that succeed, all eight brands. Policy blocks are counted separately, per brand."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:ai-gateway}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:ai-gateway}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:ai-gateway}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:ai-gateway", "team:ai-platform", "incident_domain:ai-governance"]
+
+  - name: "All Brands: Loyalty API Availability ≥ 99%"
+    description: "Share of cross-brand loyalty profile, points and offer requests that succeed."
+    type: metric
+    target: 99.0
+    timeframe: "30d"
+    query:
+      numerator: "sum:trace.http.server.request.hits{vertical:retail,service:loyalty-api}.as_count() - sum:trace.http.server.request.errors{vertical:retail,service:loyalty-api}.as_count()"
+      denominator: "sum:trace.http.server.request.hits{vertical:retail,service:loyalty-api}.as_count()"
+    burn_rate_alert: *burn
+    tags: ["service:loyalty-api", "team:backend-engineering"]
+
+  # ===================================================================
+  # SHARED: the cross-brand recommender eval set (one SLO per candidate model)
+  # ===================================================================
+
+  - name: "Shared Eval Set: ${model} Hallucination Rate Under 6%"
+    for_each: eval_model
+    description: "Share of 5-minute windows where ${model} recommends out-of-stock or nonexistent SKUs less than 6% of the time on the shared eval set (all brands), the 'Recommender Hallucination Rate Elevated' monitor's line."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "avg:retail.ai_eval.hallucination_rate_pct{device_type:rec_eval_node,device_model:${model}}"
+      comparator: "<"
+      threshold: 6
+    tags: ["service:product-recommendation-service", "team:ai-platform", "incident_domain:ai-recommendation-quality"]
+
+  # ===================================================================
+  # SHARED: corporate data centers (DC1 Fort Myers, DC2 Columbus DR)
+  # ===================================================================
+
+  - name: "Shared Data Centers: Network Devices Reachable"
+    description: "Share of 5-minute windows where every network device NDM polls in DC1 and DC2 answers, the 'Data Center Network Device Unreachable' monitor's signal. Shared by all brands."
+    type: time_slice
+    target: 99.5
+    timeframe: "30d"
+    time_slice:
+      query: "min:snmp.device.reachable{category:corp_datacenter}"
+      comparator: ">="
+      threshold: 1
+    tags: ["service:pos-store-gateway", "team:network-engineering", "incident_domain:dc-infrastructure"]
+
+  - name: "Shared Data Centers: Xcenter Stores Reporting Above 98%"
+    description: "Share of 5-minute windows where more than 98% of stores (all brands) are trickling transactions into Xstore Office (Xcenter) in DC1."
+    type: time_slice
+    target: 99.5
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.dc.xcenter_stores_reporting_pct{device_type:xstore_office}"
+      comparator: ">"
+      threshold: 98
+    tags: ["service:pos-store-gateway", "team:infrastructure", "incident_domain:dc-infrastructure"]
+
+  - name: "Shared Data Centers: Backup Jobs Succeed Above 95%"
+    description: "Share of 5-minute windows where both data centers' Veeam backup job success rate is above 95% (all brands' systems)."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.dc.backup_job_success_pct{device_type:backup_platform}"
+      comparator: ">"
+      threshold: 95
+    tags: ["service:order-management-service", "team:infrastructure", "incident_domain:dc-infrastructure"]
+
+  - name: "Shared Data Centers: Last Good Backup Under 30 Hours Old"
+    description: "Share of 5-minute windows where both data centers have a good backup newer than 30 hours (a daily backup plus a missed-window margin)."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "max:retail.dc.last_good_backup_age_hours{device_type:backup_platform}"
+      comparator: "<"
+      threshold: 30
+    tags: ["service:order-management-service", "team:infrastructure", "incident_domain:dc-infrastructure"]
+
+  - name: "Shared Data Centers: DC1 vSphere HA Failover Capacity Above 25%"
+    description: "Share of 5-minute windows where the DC1 vSphere cluster keeps more than 25% capacity in reserve for an HA failover, so losing a host doesn't take store systems down."
+    type: time_slice
+    target: 99.0
+    timeframe: "30d"
+    time_slice:
+      query: "min:retail.dc.ha_failover_capacity_pct{device_type:vsphere_cluster,region:east}"
+      comparator: ">"
+      threshold: 25
+    tags: ["service:pos-store-gateway", "team:infrastructure", "incident_domain:dc-infrastructure"]

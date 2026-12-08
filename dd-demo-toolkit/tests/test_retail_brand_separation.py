@@ -99,3 +99,38 @@ def test_brandless_device_types_carry_no_brand():
         for dev in cat["devices"]:
             if dev["type"] == "rec_eval_node" or cat_name == "corp_datacenter":
                 assert (dev.get("location") or {}).get("brand", "unset") is None, dev["type"]
+
+
+def test_slos_are_per_brand_or_say_they_are_shared():
+    """Keep brands separate in SLOs too (2026-12-08): a per-brand SLO carries
+    exactly one `brand:` tag and the brand's display name in its title; anything
+    else says it covers all brands (or the shared eval set / data centers)."""
+    from dd_demo_toolkit.resources.slos import expand_slos
+
+    raw = yaml.safe_load((_RETAIL / "slos.yaml").read_text())
+    display = {row["brand"]: row["brand_name"] for row in raw["matrices"]["brand"]}
+    blended = []
+    for slo in expand_slos(raw):
+        brands = [t.split(":", 1)[1] for t in slo.get("tags", []) if t.startswith("brand:")]
+        if brands:
+            if len(brands) != 1 or not slo["name"].startswith(f"{display[brands[0]]}: "):
+                blended.append(slo["name"])
+        elif not re.match(r"(All Brands|Shared [\w ]+): ", slo["name"]):
+            blended.append(slo["name"])
+    assert blended == []
+
+
+def test_every_per_brand_slo_covers_every_brand_it_should():
+    from dd_demo_toolkit.resources.slos import expand_slos
+
+    raw = yaml.safe_load((_RETAIL / "slos.yaml").read_text())
+    config = ConfigLoader(str(_ROOT / "verticals")).load_vertical("retail")
+    dims = {d["name"]: d["values"] for d in config["locations"]["dimensions"]}
+    assert [row["brand"] for row in raw["matrices"]["brand"]] == dims["brand"]
+    for name, rows in raw["matrices"].items():
+        if name != "eval_model":
+            assert {row["brand"] for row in rows} <= set(dims["brand"]), name
+    slos = expand_slos(raw)
+    assert len({s["name"] for s in slos}) == len(slos), "duplicate SLO names"
+    # Every count SLO has its aligned monitor: a burn-rate alert.
+    assert [s["name"] for s in slos if s["type"] == "metric" and not s.get("burn_rate_alert")] == []
