@@ -1539,6 +1539,10 @@ services:
       - DD_REMOTE_CONFIGURATION_ENABLED=true
       - DD_APM_ENABLED=true
       - DD_APM_NON_LOCAL_TRAFFIC=true
+      # Keep every KnitWell trace. At the default 10 traces/s the Agent sampled the
+      # storefront down to ~40%, and trace hits (which Watchdog reads) counted only
+      # the kept ones: 0.6 req/s per endpoint showed as 0.1-0.25.
+      - DD_APM_TARGET_TPS=100
       - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
       - DD_LOGS_ENABLED=true
       # Only containers that opt in with com.datadoghq.ad.logs labels.
