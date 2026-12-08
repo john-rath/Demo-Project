@@ -93,12 +93,18 @@ def _project_id(brand: str) -> str:
     return "prj_" + hashlib.sha1(f"knitwell/{brand}".encode()).hexdigest()[:24]
 
 
-def edge_region(key: str | None, rnd=random) -> str:
+# During the incident Chico's runs a Midwest email promo: its shoppers come in
+# through cle1 about half the time (still stable per session).
+_PROMO_WEIGHTS = [w * 4 if p == INCIDENT_REGION else w for p, w, _ in EDGE_REGIONS]
+
+
+def edge_region(key: str | None, rnd=random, promo: bool = False) -> str:
     """The edge PoP for a shopper: stable per key (RUM session), weighted by share."""
+    weights = _PROMO_WEIGHTS if promo else _POP_WEIGHTS
     if not key:
-        return rnd.choices(_POPS, weights=_POP_WEIGHTS)[0]
-    point = int(hashlib.sha1(key.encode()).hexdigest()[:8], 16) % sum(_POP_WEIGHTS)
-    for pop, weight in zip(_POPS, _POP_WEIGHTS):
+        return rnd.choices(_POPS, weights=weights)[0]
+    point = int(hashlib.sha1(key.encode()).hexdigest()[:8], 16) % sum(weights)
+    for pop, weight in zip(_POPS, weights):
         if point < weight:
             return pop
         point -= weight

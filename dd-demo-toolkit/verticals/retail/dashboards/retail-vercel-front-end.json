@@ -1,0 +1,1343 @@
+{
+  "title": "KnitWell: Vercel Front End",
+  "description": "[dd-demo-toolkit:retail] The KnitWell brand sites on Vercel, as Datadog's Vercel integration sees them: edge requests and cache, Functions by route and region, Edge Middleware, Firewall, builds and deployments, plus RUM and Synthetics. Built on the Vercel Log Drain (vercel.* integration metrics, retail.vercel.* additions).",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "region",
+      "prefix": "region",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "## Vercel front end: what Datadog's Vercel integration sees\nEach brand site is a **Vercel project** (`<brand>-storefront`). Datadog's Vercel integration (installed from the Vercel Marketplace) needs no Agent: Vercel's **Log Drain** (static, edge, lambda, build, firewall) and **Trace Drain** send the data, Datadog's Vercel log pipeline parses it, and **RUM** covers the browser. Filter by brand and region.",
+        "background_color": "vivid_blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 2,
+        "y": 0,
+        "width": 10,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Edge network: static, prerender and image requests (Log Drain)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### Edge network\nEvery page load through Vercel's edge: the prerendered (ISR) HTML, `/_next/static` bundles and `/_next/image` optimizations, from the **static** Log Drain source. `region` here is the edge PoP (`proxy.region`). Cache hit % dips right after each deployment while the new build's edge cache fills.",
+              "background_color": "blue",
+              "font_size": "14",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Requests (edge and Functions)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "r",
+                      "query": "sum:vercel.requests{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "r"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Edge cache hit %",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "h",
+                      "query": "sum:retail.vercel.requests.cache_hit{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "sum:retail.vercel.requests.static{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "100 * h / s",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "%"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1
+            },
+            "layout": {
+              "x": 3,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Function 5xx %",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "e",
+                      "query": "sum:retail.vercel.requests.errors{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "f",
+                      "query": "sum:vercel.functions.invocations{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "100 * e / f",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "%"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1
+            },
+            "layout": {
+              "x": 6,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Edge bandwidth",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "sum:retail.vercel.bandwidth{$brand,$region}",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(b / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "MB"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0
+            },
+            "layout": {
+              "x": 9,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Requests by Vercel project (one per brand)",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "r",
+                      "query": "sum:vercel.requests{$brand,$region} by {brand}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "r"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Edge cache hit % by brand (dips after a deploy)",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "h",
+                      "query": "sum:retail.vercel.requests.cache_hit{$brand,$region} by {brand}.as_count()"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "sum:retail.vercel.requests.static{$brand,$region} by {brand}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(100 * h / s)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "%"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Static requests by edge PoP",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "sum:retail.vercel.requests.static{$brand,$region} by {region}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "s",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Edge bandwidth by brand (MB)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "sum:retail.vercel.bandwidth{$brand,$region} by {brand}",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(b / 1000000)",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      },
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "MB"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 12,
+        "height": 10
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Vercel Functions: API routes (Log Drain lambda + REPORT)",
+        "background_color": "vivid_purple",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### Vercel Functions\nThe Next.js API routes (`/api/checkout`, `/api/recs`, `/api/product`, `/api/assistant`) as Vercel Functions in **iad1, cle1 and sfo1**. Metrics are the Datadog Vercel integration's own: `vercel.functions.invocations`, `.duration` (ns), `.execution`, `.max_memory_used`, `.errors` (5xx or a logged stack trace). `region` here is the Function region (`executionRegion`).",
+              "background_color": "blue",
+              "font_size": "14",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Invocations",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "f",
+                      "query": "sum:vercel.functions.invocations{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "f"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Avg duration",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "avg:vercel.functions.duration{$brand,$region}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0
+            },
+            "layout": {
+              "x": 3,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Function errors",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "e",
+                      "query": "sum:vercel.functions.errors{$brand,$region}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "e"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0
+            },
+            "layout": {
+              "x": 6,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Max memory used (of 1024 MB)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "m",
+                      "query": "max:vercel.functions.max_memory_used{$brand,$region}",
+                      "aggregator": "max"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "m",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "MB"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0
+            },
+            "layout": {
+              "x": 9,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Checkout avg duration by Function region",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "avg:vercel.functions.duration{$brand,$region,resource_name:/api/checkout} by {region}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "markers": [
+                {
+                  "value": "y = 2000",
+                  "display_type": "error dashed",
+                  "label": "slow-region monitor (2s)"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 12,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Avg duration by route",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "avg:vercel.functions.duration{$brand,$region} by {resource_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Invocations by route",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "f",
+                      "query": "sum:vercel.functions.invocations{$brand,$region} by {resource_name}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "f"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Function errors by brand",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "e",
+                      "query": "sum:vercel.functions.errors{$brand,$region} by {brand}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "e"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 9,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Slowest brand checkouts (avg ms)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "avg:vercel.functions.duration{$brand,$region,resource_name:/api/checkout} by {brand}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d / 1000000)",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      },
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 9,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 12,
+        "width": 12,
+        "height": 13
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Edge Middleware and Vercel Firewall (Log Drain edge + firewall)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### Edge Middleware and Firewall\nGeo personalization middleware runs on every page at the edge PoP. Vercel Firewall's guest-card velocity rule runs in **log** mode: during Chico's card-testing attack it flags the bot while App & API Protection blocks it in the app.",
+              "background_color": "blue",
+              "font_size": "14",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Middleware avg duration by edge PoP",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "avg:retail.vercel.edge.middleware.duration{$brand,$region} by {region}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Firewall rule matches by brand",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "w",
+                      "query": "sum:retail.vercel.firewall.matches{$brand,$region} by {brand}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "w"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 1,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 25,
+        "width": 12,
+        "height": 5
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Deployments: builds, rollouts and Instant Rollback (Log Drain build)",
+        "background_color": "vivid_purple",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### Deployments\nEach brand project ships on its own cadence. `version` is the Vercel deployment id, so a rollout (and an Instant Rollback) shows as traffic moving from one deployment to the next.",
+              "background_color": "blue",
+              "font_size": "14",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Builds by brand and result",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "sum:vercel.builds.build_count{$brand} by {brand,status}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "b"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Requests by deployment",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "r",
+                      "query": "sum:vercel.requests{$brand,$region} by {brand,version}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "r"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 1,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "list_stream",
+              "title": "Build and rollback logs (all brands, follows the brand filter)",
+              "title_size": "16",
+              "title_align": "left",
+              "requests": [
+                {
+                  "response_format": "event_list",
+                  "query": {
+                    "data_source": "logs_stream",
+                    "query_string": "source:vercel @source:build $brand",
+                    "indexes": [],
+                    "storage": "hot"
+                  },
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "service",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "host",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "message",
+                      "width": "auto"
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 30,
+        "width": 12,
+        "height": 9
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Real users and Synthetics on the Vercel sites (all brands, by site)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### Beyond the drain\nWhat shoppers felt, from **RUM** on each brand site (service `<brand>-storefront`, the same name as its Vercel project) and the checkout Synthetics. RUM checkout calls open their APM trace; the Function's REPORT log carries the same `traceId`.",
+              "background_color": "blue",
+              "font_size": "14",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "RUM: page LCP by brand site (all brands)",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "rum",
+                      "name": "r",
+                      "indexes": [
+                        "*"
+                      ],
+                      "search": {
+                        "query": "@type:view service:*-storefront"
+                      },
+                      "compute": {
+                        "aggregation": "avg",
+                        "metric": "@view.largest_contentful_paint"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "service",
+                          "limit": 8,
+                          "sort": {
+                            "aggregation": "avg",
+                            "order": "desc",
+                            "metric": "@view.largest_contentful_paint"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(r / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "RUM: checkout call duration by brand site (all brands)",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "rum",
+                      "name": "r",
+                      "indexes": [
+                        "*"
+                      ],
+                      "search": {
+                        "query": "@type:resource @resource.url_path:\\/api\\/checkout service:*-storefront"
+                      },
+                      "compute": {
+                        "aggregation": "avg",
+                        "metric": "@resource.duration"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "service",
+                          "limit": 8,
+                          "sort": {
+                            "aggregation": "avg",
+                            "order": "desc",
+                            "metric": "@resource.duration"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(r / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 1,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "manage_status",
+              "title": "Vercel and checkout monitors (all brands)",
+              "query": "incident_domain:edge-delivery",
+              "summary_type": "monitors",
+              "display_format": "countsAndList",
+              "color_preference": "text",
+              "hide_zero_counts": true,
+              "show_last_triggered": true,
+              "sort": "status,asc"
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "manage_status",
+              "title": "Checkout synthetics (all brands)",
+              "query": "type:synthetics service:knitwell-storefront",
+              "summary_type": "monitors",
+              "display_format": "countsAndList",
+              "color_preference": "text",
+              "hide_zero_counts": true,
+              "show_last_triggered": true,
+              "sort": "status,asc"
+            },
+            "layout": {
+              "x": 6,
+              "y": 4,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 39,
+        "width": 12,
+        "height": 8
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Drill in: Function warnings and errors",
+        "background_color": "vivid_purple",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### Drill in\nLog Explorer `source:vercel` (facets come from Datadog's Vercel pipeline: `proxy.region`, `proxy.vercelCache`, `deploymentId`), Error Tracking on `service:*-storefront` (stack traces from Function logs alone), APM `@vercel.region:cle1` on `*-storefront-api`. Fire the slow-region story from `/_demo` (Vercel region) or `make incident NAME=vercel-region`.",
+              "background_color": "blue",
+              "font_size": "14",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "definition": {
+              "type": "list_stream",
+              "title": "Function warnings and errors (all brands, follows the brand filter)",
+              "title_size": "16",
+              "title_align": "left",
+              "requests": [
+                {
+                  "response_format": "event_list",
+                  "query": {
+                    "data_source": "logs_stream",
+                    "query_string": "source:vercel @source:lambda status:(warn OR error) $brand",
+                    "indexes": [],
+                    "storage": "hot"
+                  },
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "service",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "executionRegion",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "message",
+                      "width": "auto"
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 12,
+              "height": 5
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 47,
+        "width": 12,
+        "height": 7
+      }
+    }
+  ]
+}

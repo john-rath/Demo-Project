@@ -261,3 +261,20 @@ def test_checkout_entry_span_carries_the_order_id(traced, monkeypatch):
     server = _by_name(capture)["fastapi.request"]
     assert server.get_tag("order.id") == "KW-52DC188F"
     assert server.get_tag("order.fulfillment") == "pickup"
+
+
+def test_vercel_drain_function_record_links_the_request_trace(traced):
+    # The HTTP middleware can't see ddtrace's request span; the handler hands
+    # its ids back, so the drain's REPORT line opens the same trace in APM.
+    module, client, capture = traced
+    module._drain.drain()
+    r = client.get("/api/recs?brand=talbots&sku=TB-1", headers={"traceparent": TRACEPARENT,
+                                                                 "referer": "http://shop/talbots"})
+    assert r.status_code == 200
+    server = _by_name(capture)["fastapi.request"]
+    assert server.get_tag("vercel.project") == "talbots-storefront"
+    assert server.get_tag("vercel.region") in {"iad1", "cle1", "sfo1"}
+    lam = [x for x in module._drain.drain() if x["source"] == "lambda"]
+    assert lam and lam[-1]["message"].startswith("REPORT")
+    assert lam[-1]["traceId"] == TRACE_ID
+    assert lam[-1]["spanId"] == format(server.span_id, "016x")

@@ -56,6 +56,7 @@ With FABRIC_CART_URL unset, checkout keeps a local order id.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import random
@@ -149,6 +150,19 @@ def _log(event: str, brand: str, **fields) -> None:
 
 
 _tracer = None   # ddtrace tracer once setup_tracing() enables it
+# The request's Vercel routing tags, and the trace ids its drain records carry.
+# The HTTP middleware can't see ddtrace's request span, the handlers can: they
+# tag it and write its ids into this dict, which the middleware set.
+_vercel_ctx: contextvars.ContextVar = contextvars.ContextVar("vercel_ctx", default=None)
+
+
+def _vercel_link(root) -> None:
+    ctx = _vercel_ctx.get()
+    if ctx is None or root is None or ctx.get("trace_id"):
+        return
+    ctx["trace_id"], ctx["span_id"] = format(root.trace_id, "032x"), format(root.span_id, "016x")
+    for key, value in ctx["tags"].items():
+        root.set_tag(key, value)
 _llmobs = None   # ddtrace.llmobs.LLMObs once LLM Observability is enabled
 _ai_guard = None  # ddtrace AI Guard client when the org and keys allow it
 
@@ -174,6 +188,7 @@ def _span(name: str, peer_service: str, **tags):
     if _tracer is None:
         yield _NoSpan()
         return
+    _vercel_link(_tracer.current_root_span())
     with _tracer.trace(name, service=API_SERVICE, resource=name) as span:
         span.set_tag("span.kind", "client")
         span.set_tag("peer.service", peer_service)
@@ -285,11 +300,13 @@ def _tag_brand(brand) -> None:
     root = _tracer.current_root_span()
     if root is not None:
         root.set_tag("brand", brand)
+        _vercel_link(root)
 
 
 def _tag_root(**tags) -> None:
     """Set tags on the request's service entry span (None values are skipped)."""
     root = _tracer.current_root_span() if _tracer is not None else None
+    _vercel_link(root)
     if root is not None:
         for key, value in tags.items():
             if value is not None:
@@ -312,21 +329,21 @@ async def tag_brand(request: Request, call_next):
     client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
         request.client.host if request.client else "")
     ua, referer = request.headers.get("user-agent", ""), request.headers.get("referer", "")
-    pop = vercel_drain.edge_region(vercel_drain.session_key(request.cookies, client_ip, ua))
+    pop = vercel_drain.edge_region(vercel_drain.session_key(request.cookies, client_ip, ua),
+                                   promo=brand == vercel_drain.INCIDENT_BRAND and _drain.incident_active())
     request.state.vercel_pop = pop
     request.state.vercel_lines = []
-    _tag_root(**{"vercel.project": vercel_drain.project(brand), "vercel.edge_region": pop,
-                 "vercel.region": vercel_drain.FUNCTION_REGION[pop],
-                 "vercel.deployment_id": _drain.live[brand].id})
-    root = _tracer.current_root_span() if _tracer is not None else None
+    ctx = {"tags": {"vercel.project": vercel_drain.project(brand), "vercel.edge_region": pop,
+                    "vercel.region": vercel_drain.FUNCTION_REGION[pop],
+                    "vercel.deployment_id": _drain.live[brand].id}}
+    _vercel_ctx.set(ctx)
     started = perf_counter()
     response = await call_next(request)
     if path.startswith("/api/"):
         _drain.function(brand, pop, request.method, path, response.status_code,
                         (perf_counter() - started) * 1000, int(response.headers.get("content-length") or 0),
                         ua, referer, client_ip,
-                        trace_id=format(root.trace_id, "032x") if root is not None else "",
-                        span_id=format(root.span_id, "016x") if root is not None else "",
+                        trace_id=ctx.get("trace_id", ""), span_id=ctx.get("span_id", ""),
                         lines=request.state.vercel_lines)
     else:
         _drain.page(brand, pop, path, ua, referer, client_ip)

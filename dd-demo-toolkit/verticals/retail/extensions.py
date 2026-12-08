@@ -293,6 +293,7 @@ VERCEL_METRICS = (
     ("vercel.functions.errors", "count", None, "source:vercel @source:lambda status:error", _FN),
     ("vercel.builds.build_count", "count", None,
      'source:vercel @source:build ("Deployment completed" OR "exited with 1")', ("service", "brand", "status")),
+    ("retail.vercel.requests.static", "count", None, "source:vercel @source:static", _EDGE),
     ("retail.vercel.requests.cache_hit", "count", None, "source:vercel @source:static @proxy.vercelCache:HIT", _EDGE),
     ("retail.vercel.requests.errors", "count", None,
      "source:vercel @function.duration_ms:* @proxy.statusCode:>=500", _REQ),

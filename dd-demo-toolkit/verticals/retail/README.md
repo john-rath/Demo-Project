@@ -433,6 +433,43 @@ Real limits, stated plainly:
   un-suffixed jobs (`inventory_feed`, ...) are left over from the first layout
   and go stale; ignore them.
 
+## Vercel front end (the Datadog Vercel integration's data path)
+
+Each brand site is a Vercel project (`<brand>-storefront`, also its RUM service).
+Datadog's Vercel integration takes no Agent: Vercel's Log Drain and Trace Drain
+send the data. `docker/knitwell_storefront/vercel_drain.py` turns every request
+the storefront serves into the Log Drain records Vercel would send (static/ISR
+and image assets with `proxy.vercelCache`, Edge Middleware, Function stdout and
+`REPORT` lines with the real request span's `traceId`, builds per deployment,
+Instant Rollback, Firewall log-mode hits on the card-testing bot) and posts them
+to the logs intake with `ddsource=vercel`. Datadog then auto-installs its own
+read-only **Vercel** log pipeline (verified 2026-12-08: REPORT parsing, Error
+Tracking from Function stack traces, `projectName` as service, `traceId`).
+
+- Edge PoPs: iad1, cle1, sfo1, pdx1, yul1, lhr1 (stable per RUM session);
+  Functions run in iad1, cle1, sfo1. APM request spans carry `vercel.region`,
+  `vercel.edge_region`, `vercel.deployment_id`, `vercel.project`.
+- The retail extension deploys the "KnitWell: Vercel log drain" pipeline (brand
+  lookup, durations in the integration's units) and log-based metrics named as
+  the integration's: `vercel.requests`, `vercel.functions.invocations`,
+  `.duration` (ns), `.execution` (us), `.memorysize`, `.max_memory_used`,
+  `.errors`, `vercel.builds.build_count`; plus `retail.vercel.requests.static`,
+  `.cache_hit`, `.errors` (5xx), `.client_errors`, `retail.vercel.bandwidth`,
+  `retail.vercel.edge.middleware.duration`, `retail.vercel.firewall.matches`.
+  Tags: `service` (project), `brand`, `region` (PoP on edge metrics, Function
+  region on function metrics), `resource_name` (route), `version` (deployment).
+- Dashboards: **KnitWell: Vercel Front End** and **KnitWell: Tap to Pickup, End
+  to End** (the deck's tap-to-pickup journey and detect-to-fix loop).
+- Incident `vercel-region` (`/_demo` or `make incident NAME=vercel-region`, manual
+  only, 15 min): Chico's ships "read promo rules from Edge Config"; reads from
+  cle1 take 1.8-3.4s, a Midwest promo pushes Chico's shoppers through cle1, and
+  P1 "[Retail] Vercel: Checkout Function Slow in One Region" fires (Bits
+  investigates). APM shows the `edge-config.get` span; Instant Rollback ends it.
+- Stand-in limits: the drain is built by the storefront, not by Vercel, so the
+  `vercel.*` metrics are log-based metrics, not the integration's own pipeline
+  output; no `external` source and no Trace Drain (ddtrace sends APM directly).
+  `RETAIL_VERCEL_DRAIN=false` turns it off.
+
 ## Live incidents (three, disjoint by brand, namespace, domain and time)
 
 Timings apply only in `auto` mode; in `manual` mode each runs only when triggered.

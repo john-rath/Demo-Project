@@ -1,0 +1,1445 @@
+{
+  "title": "KnitWell: Tap to Pickup, End to End",
+  "description": "[dd-demo-toolkit:retail] A Chico's order traced from tap to pickup, in five steps left to right: shopping on phone or web (RUM), the product page with AI-written descriptions (RUM, agent evals), cart and checkout on the Vercel front end calling the Fabric cart API (RUM, Synthetics, APM), the order in Fabric OMS on MongoDB (APM, logs, database) and the pickup or sale at the store POS, plus the store network under it and the detect, investigate, fix loop (RUM, APM, Bits AI, On-Call). Pick a brand with the brand variable (default Chico's).",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "tags": [],
+  "template_variables": [
+    {
+      "name": "brand",
+      "prefix": "brand",
+      "available_values": [],
+      "default": "chicos"
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "image",
+        "url": "https://www.knitwellgroup.com/_next/static/media/kw-logo-lockup.ad750491.svg",
+        "url_dark_theme": "https://www.knitwellgroup.com/_next/static/media/knitwell-logo-lockup.efcf10c3.svg",
+        "sizing": "contain",
+        "margin": "md",
+        "has_background": false,
+        "has_border": false,
+        "horizontal_align": "center",
+        "vertical_align": "center"
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 2,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "note",
+        "content": "## 🧵 KnitWell: Tap to Pickup, End to End\nOne Chico's order, from the first tap on phone or web to the hand-off at the counter: read the five steps left to right (1 to 3, then 4 and 5), then the network under the store and the loop that catches a regression. Pick a brand with `brand` at the top (default Chico's); every per-brand widget follows it or is split by brand. **One trace from tap to pickup:** search APM for `@order.id:KW-...` and the web checkout trace and the in-store pickup trace come back together.",
+        "background_color": "vivid_blue",
+        "font_size": "14",
+        "text_align": "left",
+        "show_tick": false,
+        "tick_pos": "50%",
+        "tick_edge": "left",
+        "has_padding": true
+      },
+      "layout": {
+        "x": 2,
+        "y": 0,
+        "width": 10,
+        "height": 2
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "1. Shop on phone or web: browse and save (RUM)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 1. Shop on phone or web\n**RUM.** Go deeper: RUM → *KnitWell Storefront*, service `chicos-storefront`, then open a **Session Replay**. About a third of sessions are real mobile-web sessions (iPhone and Pixel browser profiles); filter RUM by device type to see them.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Web conversion %",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
+                      "query": "avg:retail.storefront.conversion_rate_pct{device_type:web_storefront,$brand}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "c"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">=",
+                      "value": 2.8,
+                      "palette": "white_on_green"
+                    },
+                    {
+                      "comparator": ">=",
+                      "value": 2.2,
+                      "palette": "white_on_yellow"
+                    },
+                    {
+                      "comparator": "<",
+                      "value": 2.2,
+                      "palette": "white_on_red"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 2,
+              "custom_unit": "%"
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 4,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Live shopper sessions by brand",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "sum:retail.storefront.sessions_active{$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "s",
+                      "alias": "sessions"
+                    }
+                  ],
+                  "display_type": "area"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Page load (LCP, ms) by brand (web)",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "l",
+                      "query": "avg:retail.storefront.lcp_ms{device_type:web_storefront,$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "l",
+                      "alias": "LCP ms"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ],
+              "markers": [
+                {
+                  "value": "y = 2500",
+                  "display_type": "error dashed",
+                  "label": "needs improvement"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 4,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 2,
+        "width": 4,
+        "height": 11
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "2. Product page: AI-written descriptions (RUM, agent evals)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 2. Product page: AI-written descriptions\n**RUM, agent evals.** Each description is written by the content agent and checked against the Fabric PIM record. Go deeper: LLM Observability → `knitwell-content-chicos` (traces, evals, AI Guard) and **Experiments** → *KnitWell Product Content*; RUM action `description_shown`.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Attribute accuracy pass % (all brands)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "p",
+                      "query": "sum:ml_obs.evaluation.count{ml_app:knitwell-content-*,evaluation_name:attribute_accuracy,value:pass}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "t",
+                      "query": "sum:ml_obs.evaluation.count{ml_app:knitwell-content-*,evaluation_name:attribute_accuracy}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "100 * p / t",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "%"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Brand voice, avg score (all brands)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "a",
+                      "query": "avg:ml_obs.evaluation.score{ml_app:knitwell-content-*,evaluation_name:brand_voice}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "a"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 2
+            },
+            "layout": {
+              "x": 2,
+              "y": 3,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Attribute accuracy pass % by brand",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "p",
+                      "query": "sum:ml_obs.evaluation.count{ml_app:knitwell-content-*,evaluation_name:attribute_accuracy,value:pass} by {ml_app}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "t",
+                      "query": "sum:ml_obs.evaluation.count{ml_app:knitwell-content-*,evaluation_name:attribute_accuracy} by {ml_app}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "100 * p / t",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "PDP views showing AI copy, by brand site (RUM)",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "rum",
+                      "name": "q",
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "search": {
+                        "query": "@application.name:\"KnitWell Storefront\" @type:action @action.name:description_shown"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "service",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 4,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 2,
+        "width": 4,
+        "height": 11
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "3. Cart and checkout: Vercel to Fabric cart API (RUM, Synthetics, APM)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 3. Cart and checkout\n**RUM, Synthetics, APM.** The Vercel front end (project `chicos-storefront`) calls the Fabric cart API. Go deeper: the **KnitWell: Vercel Front End** dashboard (drain metrics by region and deployment), APM `chicos-storefront-api` → `fabric-cart-api`, and the Chico's checkout tests in Synthetics.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "title": "Web checkout success %",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "o",
+                      "query": "sum:retail.checkout.orders_total{device_type:web_storefront,$brand}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "f",
+                      "query": "sum:retail.checkout.failures_total{device_type:web_storefront,$brand}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "o / (o + f) * 100"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">=",
+                      "value": 99,
+                      "palette": "white_on_green"
+                    },
+                    {
+                      "comparator": ">=",
+                      "value": 95,
+                      "palette": "white_on_yellow"
+                    },
+                    {
+                      "comparator": "<",
+                      "value": 95,
+                      "palette": "white_on_red"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "custom_unit": "%"
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "h",
+                      "query": "sum:retail.vercel.requests.cache_hit{$brand}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "r",
+                      "query": "sum:retail.vercel.requests.static{$brand}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "100 * h / r"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "custom_unit": "%",
+              "title": "Vercel edge cache hit %"
+            },
+            "layout": {
+              "x": 2,
+              "y": 3,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "max",
+                "value"
+              ],
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "avg:vercel.functions.duration{$brand,resource_name:/api/checkout} by {region}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ],
+              "title": "Vercel: checkout function avg duration (ms) by region"
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "manage_status",
+              "title": "Chico's: checkout synthetics",
+              "query": "type:synthetics service:knitwell-storefront brand:chicos",
+              "summary_type": "monitors",
+              "display_format": "countsAndList",
+              "color_preference": "text",
+              "hide_zero_counts": true,
+              "show_last_triggered": true,
+              "sort": "name,asc"
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 4,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 8,
+        "y": 2,
+        "width": 4,
+        "height": 11
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "4. Order: Fabric OMS on MongoDB (APM, logs, database)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 4. Order: Fabric order management on MongoDB\n**APM, logs, database.** Go deeper: APM trace search `service:fabric-oms @order.id:*` (each order's trace, with its correlated logs in the Logs tab), then **Database Monitoring** and the MongoDB integration for `fabric-mongodb`.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Fabric OMS orders by brand",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "spans",
+                      "name": "q",
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "search": {
+                        "query": "service:fabric-oms resource_name:\"POST /v3/orders\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@brand",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Fabric OMS orders by channel: web, store, kiosk (all brands)",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "sum"
+              ],
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "spans",
+                      "name": "q",
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "search": {
+                        "query": "service:fabric-oms resource_name:\"POST /v3/orders\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@order.channel",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q"
+                    }
+                  ],
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Fabric MongoDB operations/s (shared)",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "max",
+                "value"
+              ],
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "i",
+                      "query": "sum:mongodb.opcounters.insertps{service:fabric-mongodb}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "i",
+                      "alias": "inserts"
+                    }
+                  ],
+                  "display_type": "line"
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:mongodb.opcounters.queryps{service:fabric-mongodb}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "queries"
+                    }
+                  ],
+                  "display_type": "line"
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "u",
+                      "query": "sum:mongodb.opcounters.updateps{service:fabric-mongodb}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "u",
+                      "alias": "updates"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Fulfillment SLA % by brand",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "avg:retail.oms.fulfillment_sla_pct{device_type:oms_node,$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "s",
+                      "alias": "SLA %"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 5,
+              "width": 3,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 13,
+        "width": 6,
+        "height": 8
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "5. In store: pick up or pay at the POS (POS, devices)",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 5. In store: pick up or pay at the POS\n**POS, devices.** Chico's registers run the cloud POS pilot (`chicos-cloud-pos`). Go deeper: RUM → *KnitWell Store POS* for register **Session Replay** (scan, tender, BOPIS pickup), each linked to its trace down to MongoDB; the same `@order.id` finds the web order picked up here.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "BOPIS: web orders picked up in store, by brand",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "spans",
+                      "name": "q",
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "search": {
+                        "query": "service:fabric-oms resource_name:\"POST /v3/orders/{order_id}/pickup\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@brand",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Cloud POS tenders by store service",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "a",
+                      "query": "sum:trace.fastapi.request.hits{env:demo,service:*-cloud-pos,resource_name:post_/api/pos/tender} by {service}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "a",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "toplist",
+              "title": "Cloud POS (RUM): terminal and scanner errors by store",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "rum",
+                      "name": "q",
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "search": {
+                        "query": "@application.name:\"KnitWell Store POS\" @type:error"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "service",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc"
+                          }
+                        }
+                      ]
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "BOPIS ready on time % by brand",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "avg:retail.pos.bopis_ready_on_time_pct{device_type:pos_store_cluster,$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "b",
+                      "alias": "on time %"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 5,
+              "width": 3,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 6,
+        "y": 13,
+        "width": 6,
+        "height": 8
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Network: store connectivity, SD-WAN, cloud-to-store data flow",
+        "background_color": "blue",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 🌐 Network: store connectivity, SD-WAN, cloud-to-store data flow\nThe path every tap and every tender rides. Go deeper: **Network Device Monitoring**, filter `brand:chicos` for the sample store's FortiGate, FortiSwitch, APs and LTE failover, then the **topology map** from the store to both data-center SD-WAN hubs.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Stores on LTE failover % by brand",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:retail.store_network.stores_on_lte_backup_pct{$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "on LTE %"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "SD-WAN tunnels up % by brand",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:retail.store_network.sdwan_tunnels_up_pct{$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "tunnels up %"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "SD-WAN overlay to DC1 hub (Mbps) by brand",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "i",
+                      "query": "sum:snmp.fgVpnTunEntInOctets{category:store_network,vpn_tunnel:hub1-inet,$brand} by {brand}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "o",
+                      "query": "sum:snmp.fgVpnTunEntOutOctets{category:store_network,vpn_tunnel:hub1-inet,$brand} by {brand}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "i * 8 / 1000000",
+                      "alias": "from hub Mbps"
+                    },
+                    {
+                      "formula": "o * 8 / 1000000",
+                      "alias": "to hub Mbps"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "title": "Store-to-OMS inventory sync lag (s) by region",
+              "show_legend": true,
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "max:retail.pos.store_sync_lag_sec{device_type:pos_store_cluster,$brand} by {region}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "s",
+                      "alias": "sync lag s"
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ],
+              "markers": [
+                {
+                  "value": "y = 80",
+                  "display_type": "error dashed",
+                  "label": "alert"
+                }
+              ]
+            },
+            "layout": {
+              "x": 9,
+              "y": 2,
+              "width": 3,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 21,
+        "width": 12,
+        "height": 5
+      }
+    },
+    {
+      "definition": {
+        "type": "group",
+        "title": "Detect, investigate, fix: RUM detects, APM traces, Bits AI investigates, On-Call fixes",
+        "background_color": "vivid_purple",
+        "show_title": true,
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "definition": {
+              "type": "note",
+              "content": "### 🔁 Detect, investigate, fix: 4% of checkouts in one region go slow\nFire it on demand from `/_demo` or `make incident NAME=vercel-region`: a Chico's deployment adds an Edge Config read to checkout, and checkouts in one Vercel Function region slow down.",
+              "background_color": "blue",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "note",
+              "content": "**1. RUM detects**\nSlow `checkout` views and `order_completed` actions on `chicos-storefront` in RUM, with the Session Replay of the shopper who waited.",
+              "background_color": "gray",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "note",
+              "content": "**2. APM traces**\nOpen a slow checkout trace on `chicos-storefront-api`: the `edge-config.get` span holds the time, and its `vercel.region` tag names the region.",
+              "background_color": "gray",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 3,
+              "y": 2,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "note",
+              "content": "**3. Bits AI investigates**\nEvery P1 alert starts a Bits AI investigation on its own (`bits_investigator`); open it from the monitor's status page or **Bits AI → Investigations**.",
+              "background_color": "gray",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 6,
+              "y": 2,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "note",
+              "content": "**4. On-Call and fix**\nThe on-call engineer (team `dd-demo-retail`) ships the fix: Vercel **Instant Rollback** to the previous deployment, or a fix PR. The deployment chart shows traffic move back.",
+              "background_color": "gray",
+              "font_size": "12",
+              "text_align": "left",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 9,
+              "y": 2,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "definition": {
+              "type": "manage_status",
+              "title": "Retail monitors: what's alerting right now",
+              "query": "tag:(vertical:retail)",
+              "summary_type": "monitors",
+              "display_format": "countsAndList",
+              "color_preference": "text",
+              "hide_zero_counts": true,
+              "show_last_triggered": true,
+              "sort": "status,asc"
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "max",
+                "value"
+              ],
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "d",
+                      "query": "max:vercel.functions.duration{$brand,resource_name:/api/checkout} by {region}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "round(d / 1000000)",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "ms"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line"
+                }
+              ],
+              "title": "Vercel: slowest checkout function call (max ms) by region"
+            },
+            "layout": {
+              "x": 4,
+              "y": 4,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "definition": {
+              "type": "timeseries",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "sum"
+              ],
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "r",
+                      "query": "sum:vercel.requests{$brand} by {version}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "r"
+                    }
+                  ],
+                  "display_type": "bars"
+                }
+              ],
+              "title": "Vercel: requests by deployment (Instant Rollback moves traffic back)"
+            },
+            "layout": {
+              "x": 8,
+              "y": 4,
+              "width": 4,
+              "height": 4
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 26,
+        "width": 12,
+        "height": 8
+      }
+    }
+  ]
+}

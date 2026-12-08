@@ -132,8 +132,11 @@ NO_QUERY_TYPES = frozenset(
 #   ml_obs.*          — LLM Observability metrics from the LLM Obs SDK
 #                       (retail product-content agent, shopping assistant)
 #   mongodb.*         — Datadog Agent MongoDB integration (Fabric's MongoDB)
+#   vercel.*          — the Datadog Vercel integration's metric names, built as
+#                       log-based metrics over the Log Drain the retail
+#                       storefront sends (retail extensions, vercel_drain.py)
 PLATFORM_METRIC_PREFIXES = frozenset({"otelcol", "postgresql", "care.companion", "snmp.", "trace.", "ml_obs.",
-                                      "mongodb."})
+                                      "mongodb.", "vercel."})
 
 
 def iter_widgets(widgets: List[dict]) -> Iterator[Tuple[str, str, dict]]:

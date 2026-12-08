@@ -270,3 +270,47 @@ monitors:
       - "incident_domain:ai-recommendation-quality"
     priority: 1
 
+
+  # ===== Vercel front end (incident_domain:edge-delivery) =====
+  # Log-based metrics over the Vercel Log Drain (retail extensions), under the
+  # Datadog Vercel integration's own names; vercel.functions.duration is in ns.
+  - name: "[Retail] Vercel: Checkout Function Slow in One Region"
+    type: "query alert"
+    query: "avg(last_5m):avg:vercel.functions.duration{resource_name:/api/checkout} by {brand,service,region} > 2000000000"
+    message: "🐢 {{brand.name}} checkout on Vercel averages over 2s in Function region {{region.name}} (project {{service.name}}); other regions are normal. RUM: slow checkout calls on {{service.name}}. APM: `service:{{service.name}}-api resource_name:\"POST /api/checkout\" @vercel.region:{{region.name}}`, look at the `edge-config.get` span. Logs: `source:vercel service:{{service.name}} @executionRegion:{{region.name}}` (Edge Config warnings), and requests by deployment on the KnitWell: Vercel Front End dashboard. Fix: Vercel Instant Rollback to the previous deployment, or the fix PR."
+    tags:
+      - "service:knitwell-storefront"
+      - "team:frontend-engineering"
+      - "incident_domain:edge-delivery"
+      - "signal_chain:2-leading-indicator"
+    priority: 1
+    options:
+      require_full_window: false
+      notify_no_data: false
+
+  - name: "[Retail] Vercel: Function 5xx Rate Elevated"
+    type: "query alert"
+    query: "sum(last_10m):sum:retail.vercel.requests.errors{*} by {brand,service}.as_count() / sum:vercel.functions.invocations{*} by {brand,service}.as_count() * 100 > 10"
+    message: "⚠️ Over 10% of {{brand.name}}'s Vercel Function calls returned 5xx in 10 minutes (project {{service.name}}). Error Tracking groups the Function stack traces by service; check the latest deployment and the upstream (Fabric, payment-orchestrator) traces."
+    tags:
+      - "service:knitwell-storefront"
+      - "team:frontend-engineering"
+      - "incident_domain:edge-delivery"
+      - "signal_chain:3-symptom"
+    priority: 2
+    options:
+      require_full_window: false
+      notify_no_data: false
+
+  - name: "[Retail] Vercel: Production Build Failed"
+    type: "query alert"
+    query: "sum(last_30m):sum:vercel.builds.build_count{status:error} by {brand,service}.as_count() > 0"
+    message: "🧱 A production build of {{service.name}} ({{brand.name}}) failed on Vercel. The live deployment keeps serving; the build logs are under `source:vercel @source:build service:{{service.name}}`."
+    tags:
+      - "service:knitwell-storefront"
+      - "team:frontend-engineering"
+      - "incident_domain:edge-delivery"
+    priority: 3
+    options:
+      require_full_window: false
+      notify_no_data: false
