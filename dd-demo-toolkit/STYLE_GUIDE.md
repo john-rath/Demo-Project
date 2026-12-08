@@ -747,8 +747,50 @@ CI tests). Filter by resource sub-type and skip what your API can't delete.
 ```
 
 - Targets: `99.9` for tier-1 services, `99.5` for fleet uptime, `95.0` for SLA-style workflows.
+  Then check them against real data: set each target from the SLI's 7-day actual
+  in the demo org, below a healthy baseline. A target the demo misses every day
+  (retail's old 99% web checkout ran at ~98.4%) reads as broken, not as a story.
 - Numerator/denominator both as counts (`.as_count()`).
 - Don't create SLOs without an aligned monitor — SLOs are for tracking; monitors are for alerting.
+  A count SLO gets one from the SLO manager: `burn_rate_alert: {threshold, long_window,
+  short_window, priority, name, message}` creates a `slo alert` monitor on the new SLO's
+  ID with the SLO's tags (`${slo_name}` fills in the SLO's name). SLO teardown deletes
+  those alerts first, so none is left pointing at a deleted SLO.
+
+**One SLO per brand (or any location value): `matrices:` + `for_each:`.**
+
+```yaml
+matrices:
+  brand:
+    - {brand: loft, brand_name: "LOFT"}
+slos:
+  - name: "${brand_name}: Checkout API Success ≥ 95%"
+    for_each: brand          # one copy per row; ${key} takes the row's value
+    tags: ["brand:${brand}", ...]
+```
+
+Use it whenever the source splits by brand (retail): each brand then has its own
+error budget, burn-rate alert and `brand:` tag to filter the SLO list on. Shared
+sources stay one SLO and say so ("All Brands: ...").
+
+**Latency and gauges: time-slice SLOs, never percentiles.**
+
+```yaml
+  - type: time_slice
+    time_slice:
+      query: "avg:rum.measure.view.largest_contentful_paint{service:loft-storefront}"
+      formula: "query1 / 1000000"   # ns -> ms; arithmetic goes in the formula
+      comparator: "<"               # < <= > >=
+      threshold: 2500
+      query_interval_seconds: 300   # 60 or 300
+```
+
+The SLI is the share of slices that meet the threshold; missing data counts as
+uptime, so a quiet brand doesn't burn. `max:`/`min:` across a brand's regions
+makes one bad region enough to fail the slice. Units: `rum.measure.*` and
+`vercel.functions.duration` are nanoseconds, `trace.*` durations are seconds.
+OTel-ingested simulator services have `trace.http.server.request.hits/errors`
+but no duration distribution, so they get availability SLOs only.
 
 ---
 
@@ -1081,6 +1123,7 @@ overlay-only teardown.
 - [ ] Dashboard timeseries requests using `queries:` have `response_format: "timeseries"` and no legacy `on_right_yaxis` at root
 - [ ] Dashboard top-level `tags` is `[]` (only `team`/`ai` keys are accepted; teardown IDs by the `[dd-demo-toolkit:<vertical>]` description marker — §4.2d)
 - [ ] SLO metric queries use `.as_count()` on both numerator and denominator
+- [ ] Every count SLO has a `burn_rate_alert`; per-brand sources use `for_each` (one SLO per brand)
 - [ ] Notebook `type:` is one of: `postmortem, runbook, investigation, documentation, report, workspace, threat_hunting`
 - [ ] **Edits under `verticals/` or `dd_demo_toolkit/` need NO `make build`** — those dirs are bind-mounted read-only into the `setup`/`simulator`/`teardown` containers (editable install at `/app`), so `make setup`, the UI Deploy button, and the simulator read your current files live. Just re-run `make setup` (or restart the simulator to reload plugins/config). `make build` is only for dependency / `Dockerfile` / `docker/`-sidecar changes. (Pre-2026-06-22 these were baked-only; that's why stale-deploy guidance existed — it no longer applies.)
 - [ ] Workflow descriptions ≤ 300 characters
