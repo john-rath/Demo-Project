@@ -614,6 +614,17 @@ Use `custom_unit` (for a unit label after the number) or `unit` (auto) instead, 
 ❌ `"suffix": "%"` — API returns 400 Invalid widget definition.
 ✅ `"custom_unit": "%"` — or omit if the metric name implies the unit.
 
+### 4.2c2 Monitor Summary (`manage_status`) queries: tags go in `tag:"key:value"`
+
+A `manage_status` query is a Manage Monitors search. Bare `key:value` terms must
+be built-in monitor facets (`type`, `service`, `env`, `status`, `team`,
+`priority`, `title`, ...). A monitor tag such as `brand` written bare renders
+"Invalid Query: 'brand' wasn't recognized as a facet" (KnitWell omnichannel
+journey, 2026-12-08). Enforced by `tests/test_manage_status_query_facets.py`.
+
+❌ `type:synthetics service:knitwell-storefront brand:loft`
+✅ `type:synthetics service:knitwell-storefront tag:"brand:loft"`
+
 ### 4.2d Dashboard top-level `tags` only accepts keys `team` and `ai`
 
 The dashboard `tags` field is **not** an arbitrary tag list. Putting the

@@ -946,7 +946,7 @@
       "definition": {
         "type": "manage_status",
         "title": "Ann Taylor: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:ann-taylor",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:ann-taylor\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -965,7 +965,7 @@
       "definition": {
         "type": "manage_status",
         "title": "LOFT: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:loft",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:loft\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -984,7 +984,7 @@
       "definition": {
         "type": "manage_status",
         "title": "Talbots: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:talbots",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:talbots\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -1003,7 +1003,7 @@
       "definition": {
         "type": "manage_status",
         "title": "Chico's: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:chicos",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:chicos\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -1022,7 +1022,7 @@
       "definition": {
         "type": "manage_status",
         "title": "White House Black Market: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:whbm",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:whbm\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -1041,7 +1041,7 @@
       "definition": {
         "type": "manage_status",
         "title": "Soma: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:soma",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:soma\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -1060,7 +1060,7 @@
       "definition": {
         "type": "manage_status",
         "title": "Lane Bryant: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:lane-bryant",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:lane-bryant\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
@@ -1079,7 +1079,7 @@
       "definition": {
         "type": "manage_status",
         "title": "Haven Well Within: checkout synthetics",
-        "query": "type:synthetics service:knitwell-storefront brand:haven-well-within",
+        "query": "type:synthetics service:knitwell-storefront tag:\"brand:haven-well-within\"",
         "summary_type": "monitors",
         "display_format": "countsAndList",
         "color_preference": "text",
