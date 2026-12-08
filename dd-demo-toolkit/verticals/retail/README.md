@@ -259,9 +259,9 @@ last-modified time, so built-in table freshness has nothing to read. Verified
 2026-12-03 with a 9-minute Talbots stall on the test stack: Talbots went to
 **Alert**, the other seven stayed OK.
 
-351156833 is a leftover from the first layout (one custom SQL over all brands,
-anchored on the `knitwell` database entity). Database-anchored monitors are
-never delivered to the Agent, so it is renamed "(superseded, safe to delete)".
+A first cross-brand monitor (one custom SQL over all brands, anchored on the
+`knitwell` database entity) was removed: database-anchored monitors are never
+delivered to the Agent, so anchor custom SQL on a table.
 
 How Data Observability reaches the warehouse: the monitor's SQL arrives at
 `datadog-agent-retail` over Remote Configuration (product `DO_QUERY_ACTIONS`),
