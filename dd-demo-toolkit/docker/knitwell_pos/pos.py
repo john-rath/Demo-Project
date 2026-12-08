@@ -201,12 +201,15 @@ async def pickup(request: Request) -> JSONResponse:
     body = await request.json()
     brand, order_id = str(body.get("brand", "")), str(body.get("order_id", ""))
     _tag(brand=brand, **{"pos.store_id": STORES.get(brand, ("", ""))[0], "pos.lane": body.get("lane"),
-                         "order.fulfillment": "pickup", "order.id": order_id or None})
+                         "order.fulfillment": "pickup"})
     async with httpx.AsyncClient(timeout=4) as client:
         resp = await client.post(f"{OMS_URL}/v3/orders/{order_id}/pickup",
                                  json={"associate": body.get("associate"), "lane": body.get("lane")})
     if resp.status_code != 200:
         return JSONResponse({"ok": False, "error": "PickupFailed", "detail": resp.text[:200]}, status_code=409)
+    # Only the lane that actually hands the order over carries order.id (like the
+    # OMS span), so `@order.id:` shows the pickup, not another lane's lost race.
+    _tag(**{"order.id": order_id})
     return JSONResponse({"ok": True, "order_id": order_id})
 
 

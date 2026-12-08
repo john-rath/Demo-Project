@@ -263,6 +263,12 @@ def test_pos_pickup_span_carries_the_order_id(monkeypatch):
     assert r.status_code == 200
     assert tags["order.id"] == "KW-52DC188F" and tags["pos.store_id"] == "CHS-0031"
 
+    # Another lane racing for the same order gets a 409 and must not claim it.
+    _Resp.status_code = 409
+    tags.clear()
+    r = TestClient(pos.app).post("/api/pos/pickup", json={"brand": "chicos", "order_id": "KW-52DC188F", "lane": "lane-2"})
+    assert r.status_code == 409 and "order.id" not in tags
+
 
 def test_xstore_pickup_gives_each_order_its_own_tagged_span(monkeypatch):
     """Legacy Xstore lanes pick up to two orders in one transaction: each pickup
