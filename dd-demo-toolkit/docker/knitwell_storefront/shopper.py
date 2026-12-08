@@ -30,18 +30,26 @@ tool and scanner user agents, and some injection payloads. These are real HTTP
 requests that the storefront's App & API Protection (ddtrace In-App WAF)
 inspects: scanner UAs and payloads become attack traces, and each IP's burst of
 declines feeds AAP's "Excessive payment failures from IP" rule.
+
+One more process (`api_traffic`, no browser, so no RUM sessions) keeps each
+brand's recs, product and checkout endpoints above Watchdog's 0.5 req/s floor
+(API_RPS_PER_ENDPOINT, 0 turns it off).
 """
 
 from __future__ import annotations
 
+import collections
+import heapq
 import json
 import multiprocessing
 import os
 import random
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 STOREFRONT_URL = os.getenv("STOREFRONT_URL", "http://retail-storefront:8080")
@@ -378,6 +386,97 @@ def card_tester() -> None:
               flush=True)
 
 
+# ---------------------------------------------------------------------------
+# Steady API traffic: keeps every brand's endpoints above Watchdog's floor.
+# ---------------------------------------------------------------------------
+
+# Watchdog only baselines an endpoint at 0.5 req/s or more, and the browser
+# shoppers give each brand's API about 0.15. These plain HTTP calls (no browser,
+# so no extra RUM sessions) keep each brand's recs, product and checkout
+# endpoints above it, so an express-pay regression moves a watched error rate.
+API_RPS = float(os.getenv("API_RPS_PER_ENDPOINT", "0.6"))
+API_ENDPOINTS = ("recs", "product", "checkout")
+API_EXPRESS_SHARE = 0.5   # express-pay checkouts (only the degraded brand's fail)
+API_MAX_IN_FLIGHT = 64
+API_MAX_LAG_SEC = 5       # arrivals this late are dropped, not burst
+FABRIC_PIM_URL = os.getenv("FABRIC_PIM_URL", "http://retail-fabric-pim:8080")
+_API_SKUS = {}            # brand -> [(sku, price)] from the Fabric PIM
+
+
+def api_arrivals(streams, rate: float, start: float, rnd=random):
+    """Endless (due, brand, endpoint) in time order: a Poisson stream at `rate`
+    req/s for each (brand, endpoint), staggered so they don't fire together."""
+    heap = [(start + rnd.uniform(0, 1 / rate), b, e) for b, e in streams]
+    heapq.heapify(heap)
+    while True:
+        due, brand, endpoint = heapq.heappop(heap)
+        yield due, brand, endpoint
+        heapq.heappush(heap, (due + rnd.expovariate(rate), brand, endpoint))
+
+
+def api_request(brand: str, endpoint: str, skus: list, rnd=random) -> tuple:
+    """(method, url, body) for one API call, shaped like the browser's."""
+    sku, price = rnd.choice(skus) if skus else (f"{brand}-item", 59.0)
+    query = urllib.parse.urlencode({"brand": brand, "sku": sku})
+    if endpoint in ("recs", "product"):
+        return "GET", f"{STOREFRONT_URL}/api/{endpoint}?{query}", None
+    return "POST", f"{STOREFRONT_URL}/api/checkout", {
+        "brand": brand, "method": "express" if rnd.random() < API_EXPRESS_SHARE else "standard",
+        "total": price, "items": [{"sku": sku, "size": rnd.choice(("S", "M", "L")), "price": price}],
+        "fulfillment": "ship", "shopper_id": f"shopper-api{rnd.randint(1, 5000):04d}"}
+
+
+def _api_skus(brand: str) -> list:
+    if not _API_SKUS.get(brand):
+        try:
+            url = f"{FABRIC_PIM_URL}/v1/products?brand={brand}&stale_first=false&limit=40"
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                products = json.loads(resp.read()).get("products", [])
+            _API_SKUS[brand] = [(p["sku"], float(p.get("price") or 0)) for p in products if p.get("sku")]
+        except Exception:
+            return []
+    return _API_SKUS[brand]
+
+
+def _api_call(brand: str, endpoint: str, codes: collections.Counter, slots) -> None:
+    try:
+        method, url, body = api_request(brand, endpoint, _api_skus(brand))
+        req = urllib.request.Request(url, method=method, data=json.dumps(body).encode() if body else None,
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                codes[resp.status] += 1
+        except urllib.error.HTTPError as e:
+            codes[e.code] += 1   # 402 declined, 502 express-pay timeout
+        except Exception:
+            codes[0] += 1
+    finally:
+        slots.release()
+
+
+def api_traffic() -> None:
+    streams = [(b, e) for b in BRAND_WEIGHTS for e in API_ENDPOINTS]
+    print(f"[api] {API_RPS} req/s on each of {len(streams)} brand endpoints at {STOREFRONT_URL}", flush=True)
+    codes, slots = collections.Counter(), threading.BoundedSemaphore(API_MAX_IN_FLIGHT)
+    pool = ThreadPoolExecutor(max_workers=API_MAX_IN_FLIGHT)
+    report = time.monotonic() + 60
+    for due, brand, endpoint in api_arrivals(streams, API_RPS, time.monotonic()):
+        now = time.monotonic()
+        if due > now:
+            time.sleep(due - now)
+        elif now - due > API_MAX_LAG_SEC:
+            codes["dropped"] += 1   # after a stall: skip, don't burst to catch up
+            continue
+        if not slots.acquire(blocking=False):
+            codes["dropped"] += 1   # backend too slow: don't pile up requests
+            continue
+        pool.submit(_api_call, brand, endpoint, codes, slots)
+        if now >= report:
+            print(f"[api] last minute: {dict(codes)}", flush=True)
+            codes.clear()
+            report = now + 60
+
+
 def worker(worker_id: int) -> None:
     from playwright.sync_api import sync_playwright
 
@@ -401,6 +500,8 @@ def main() -> None:
     procs = [multiprocessing.Process(target=worker, args=(i,), daemon=True) for i in range(workers)]
     if os.getenv("CARD_TESTER", "true").lower() in ("1", "true", "yes"):
         procs.append(multiprocessing.Process(target=card_tester, daemon=True))
+    if API_RPS > 0:
+        procs.append(multiprocessing.Process(target=api_traffic, daemon=True))
     for proc in procs:
         proc.start()
     for proc in procs:
