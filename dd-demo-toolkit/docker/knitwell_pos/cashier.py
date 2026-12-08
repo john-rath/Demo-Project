@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 POS_URL = os.getenv("POS_URL", "http://retail-pos:8080")
 PILOT = [b.strip() for b in os.getenv("POS_PILOT_BRANDS", "chicos,soma,whbm").split(",") if b.strip()]
 GAP_SEC = float(os.getenv("CASHIER_GAP_SEC", "6"))
-API_RPS = float(os.getenv("API_RPS_PER_ENDPOINT", "0.6"))
+API_RPS = float(os.getenv("API_RPS_PER_ENDPOINT", "0.8"))
 API_ENDPOINTS = ("scan", "tender")
 API_TENDERS = (("card", 70), ("wallet", 22), ("gift_card", 8))   # the browser cashier's mix
 API_MAX_IN_FLIGHT = 32

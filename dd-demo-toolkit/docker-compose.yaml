@@ -1240,10 +1240,10 @@ services:
       - SESSION_GAP_SEC=2
       - SHOPPER_WORKERS=4
       - CARD_TESTER=true   # card-testing bot during the Chico's incident (AAP traffic)
-      # Browser-free API calls per brand endpoint (recs, product, checkout), to
-      # lift each above Watchdog's 0.5 req/s floor. Off by default: at 0.6 the
-      # single uvicorn storefront queued requests (checkout 0.7s -> 3.5-7.6s).
-      - API_RPS_PER_ENDPOINT=${RETAIL_API_RPS_PER_ENDPOINT:-0}
+      # Browser-free API calls per brand endpoint (recs, product, checkout), so
+      # each stays above Watchdog's 0.5 req/s floor (0 turns them off). Load-tested
+      # 2026-12-08: no latency change up to 0.8 once the Synthetics worker was capped.
+      - API_RPS_PER_ENDPOINT=${RETAIL_API_RPS_PER_ENDPOINT:-0.8}
       - FABRIC_PIM_URL=http://retail-fabric-pim:8080
     volumes:
       - ./docker/knitwell_storefront/shopper.py:/app/shopper.py:ro
@@ -1509,7 +1509,7 @@ services:
     environment:
       - POS_URL=http://retail-pos:8080
       - CASHIER_WORKERS=2
-      - API_RPS_PER_ENDPOINT=${RETAIL_API_RPS_PER_ENDPOINT:-0}   # scan + tender per pilot brand, for Watchdog (off: see shopper)
+      - API_RPS_PER_ENDPOINT=${RETAIL_API_RPS_PER_ENDPOINT:-0.8}   # scan + tender per pilot brand, for Watchdog
       - POS_PILOT_BRANDS=${RETAIL_POS_PILOT_BRANDS:-chicos,soma,whbm}
     volumes:
       - ./docker/knitwell_pos/cashier.py:/app/cashier.py:ro

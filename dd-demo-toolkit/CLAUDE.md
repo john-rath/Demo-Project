@@ -677,10 +677,16 @@ Tests: `tests/test_retail_fabric_content.py`.
 - **Watchdog APM alerts need 0.5 req/s per endpoint and 2 weeks of history**
   (hits-only anomalies are ignored). The browser shoppers give each brand's API
   about 0.15 req/s, so Watchdog never watches them. `shopper.py` / `cashier.py`
-  carry a browser-free `api_traffic` process (`RETAIL_API_RPS_PER_ENDPOINT`),
-  OFF by default: at 0.6 (about 15 req/s) on 2026-12-08 storefront checkout went
-  from 0.7s to 3-19s and endpoints only reached 0.44-0.51 req/s. A host DNS
-  outage overlapped that run, so re-test on a stable network before enabling it.
+  carry a browser-free `api_traffic` process (`RETAIL_API_RPS_PER_ENDPOINT`,
+  default 0.8; 0 turns it off). Two traps found turning it on (2026-12-08):
+  - The uncapped Synthetics worker grew to 4.9 GB of the 8 GB Colima VM (emulated
+    Chrome runs retried as "unhealthy" and piled up), the VM thrashed, and every
+    service slowed (checkout 0.7s -> 19s, the Agent timing out). It is now capped
+    (`DATADOG_WORKER_CONCURRENCY=3`, `mem_limit: 3g`); with that, a stepped load
+    test showed no latency change up to 0.8 req/s per endpoint.
+  - Trace hits count only the traces the tracer keeps. At the Agent's default
+    10 traces/s, priority sampling kept ~40% and 0.6 req/s showed as 0.1-0.25.
+    `datadog-agent-retail` sets `DD_APM_TARGET_TPS=100` so every trace is kept.
   Server spans are `trace.fastapi.request` (`trace.http.request` is the httpx
   client side). Tests: `tests/test_retail_api_traffic.py`.
 

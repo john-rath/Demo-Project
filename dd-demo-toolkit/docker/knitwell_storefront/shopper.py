@@ -394,7 +394,7 @@ def card_tester() -> None:
 # shoppers give each brand's API about 0.15. These plain HTTP calls (no browser,
 # so no extra RUM sessions) keep each brand's recs, product and checkout
 # endpoints above it, so an express-pay regression moves a watched error rate.
-API_RPS = float(os.getenv("API_RPS_PER_ENDPOINT", "0.6"))
+API_RPS = float(os.getenv("API_RPS_PER_ENDPOINT", "0.8"))
 API_ENDPOINTS = ("recs", "product", "checkout")
 API_EXPRESS_SHARE = 0.5   # express-pay checkouts (only the degraded brand's fail)
 API_MAX_IN_FLIGHT = 64
