@@ -255,3 +255,14 @@ def test_ui_profiles_follow_env(tmp_path, env, expect_net, expect_sf):
     args = ProcessSupervisor(project_dir=tmp_path)._profile_args()
     assert ("retail-network" in args) is expect_net
     assert ("retail-storefront" in args) is expect_sf
+
+
+@pytest.mark.parametrize("vertical,expect", [("retail", False), ("healthcare", True), ("finance", True)])
+def test_ey_experiment_runner_stays_out_of_retail(tmp_path, vertical, expect):
+    """Regression (2026-12-08): the EY experiment runner had no profile, so a UI
+    Start for KnitWell put EY's LLM Obs project into the KnitWell org."""
+    (tmp_path / ".env").write_text(f"DD_DEMO_VERTICAL={vertical}\n")
+    assert ("ey-experiment" in ProcessSupervisor(project_dir=tmp_path)._profile_args()) is expect
+    makefile = (REPO / "Makefile").read_text()
+    assert "_EY_PROFILE := $(if $(filter retail,$(_VERTICAL)),,--profile ey-experiment)" in makefile
+    assert "$(_EY_PROFILE)" in makefile.split("_LIFECYCLE_PROFILES :=")[1].splitlines()[0]

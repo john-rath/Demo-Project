@@ -554,6 +554,10 @@ class ProcessSupervisor:
         if flags.get("DD_DEMO_VERTICAL", "") == "retail" and \
                 flags.get("DD_DEMO_RETAIL_DATAOBS", "").lower() != "false":
             profiles.append("retail-dataobs")
+        # EY LLM Obs experiment runner: every vertical except retail (KnitWell orgs
+        # show KnitWell's own experiments only).
+        if flags.get("DD_DEMO_VERTICAL", "") != "retail":
+            profiles.append("ey-experiment")
         # Synthetics PL worker: auto-include when the config file is present.
         # The file is gitignored and only exists once the user has created the
         # Private Location in Datadog and saved its JSON config — so its

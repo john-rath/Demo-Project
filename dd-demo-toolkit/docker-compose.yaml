@@ -386,6 +386,10 @@ services:
       # both gpt-4.5 and gpt-4o-mini head-to-head every cycle.
       - EXPERIMENT_MODEL=${EXPERIMENT_MODEL:-}
     restart: unless-stopped
+    # On for every vertical except retail (Makefile + UI _profile_args): the
+    # KnitWell org should show KnitWell's own experiments, not EY's.
+    profiles:
+      - ey-experiment
 
   data-obs-eval-consumer:
     build:

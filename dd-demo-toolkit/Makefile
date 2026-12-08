@@ -96,8 +96,12 @@ _RETAIL_DO_PROFILE := $(if $(filter retail,$(_VERTICAL)),$(if $(filter false,$(_
 # so the browser checkout tests can reach the private retail-storefront service.
 _SYNTH_PROFILE := $(if $(wildcard .secrets/synthetics-pl-config.json),--profile synthetics,)
 
+# The EY LLM Obs experiment runner (`ey-experiment` profile) runs with every
+# vertical except retail, so a KnitWell org shows KnitWell's experiments only.
+_EY_PROFILE := $(if $(filter retail,$(_VERTICAL)),,--profile ey-experiment)
+
 # Combined profile flags for the default lifecycle targets.
-_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE) $(_RETAIL_DO_PROFILE) $(_SYNTH_PROFILE)
+_LIFECYCLE_PROFILES := $(_DBM_PROFILE) $(_MOCK_PROFILE) $(_AGENTIC_PROFILE) $(_RETAIL_SF_PROFILE) $(_RETAIL_NET_PROFILE) $(_RETAIL_DO_PROFILE) $(_SYNTH_PROFILE) $(_EY_PROFILE)
 
 .PHONY: help check-op migrate-secrets \
         build rebuild up up-d down logs ps \
