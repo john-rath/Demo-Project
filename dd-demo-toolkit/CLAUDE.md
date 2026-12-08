@@ -674,6 +674,15 @@ Tests: `tests/test_retail_fabric_content.py`.
 - A `setup --clean` from ANY worktree recreates every monitor, dashboard and
   workflow with new IDs; tenant-only objects (flags, case project, SDS group,
   On-Call, AAP rule, retention filter) survive it.
+- **Watchdog APM alerts need 0.5 req/s per endpoint and 2 weeks of history**
+  (hits-only anomalies are ignored). The browser shoppers give each brand's API
+  about 0.15 req/s, so Watchdog never watches them. `shopper.py` / `cashier.py`
+  carry a browser-free `api_traffic` process (`RETAIL_API_RPS_PER_ENDPOINT`),
+  OFF by default: at 0.6 (about 15 req/s) on 2026-12-08 storefront checkout went
+  from 0.7s to 3-19s and endpoints only reached 0.44-0.51 req/s. A host DNS
+  outage overlapped that run, so re-test on a stable network before enabling it.
+  Server spans are `trace.fastapi.request` (`trace.http.request` is the httpx
+  client side). Tests: `tests/test_retail_api_traffic.py`.
 
 ## 6b. Dashboard grouping / "favorites" (2026-07-09)
 
