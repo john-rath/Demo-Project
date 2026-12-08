@@ -63,7 +63,8 @@ BRAND_WEIGHTS = {
 # enough that every other brand (WHBM, Chico's, ...) keeps completing checkouts.
 FOCUS_SHARE = 0.35
 # (state file, checkout bias for the incident brand), first live one wins.
-INCIDENT_STATES = (("retail-checkout.json", 0.9), ("retail-security.json", 0.5), ("retail-recs.json", 0.3))
+INCIDENT_STATES = (("retail-checkout.json", 0.9), ("retail-edge.json", 0.9), ("retail-security.json", 0.5),
+                   ("retail-recs.json", 0.3))
 
 VOTE_SHARE = 0.25        # product views that vote on the AI description
 PICKUP_SHARE = 0.3       # orders picked up in store (BOPIS)

@@ -61,6 +61,7 @@ import os
 import random
 import sys
 import time
+from time import perf_counter
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
@@ -72,6 +73,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 
 sys.path.insert(0, str(Path(__file__).parent))
 import assistant  # noqa: E402
+import vercel_drain  # noqa: E402
 
 STATIC_DIR = Path(__file__).parent / "static"
 STATE_DIR = Path(os.getenv("CASCADE_STATE_DIR", "/cascade-state"))
@@ -271,6 +273,9 @@ def _new_ai_guard_client():
 setup_tracing()
 
 app = FastAPI(title="KnitWell Storefront")
+# Each brand site is a Vercel project; every request it serves becomes the Log
+# Drain records Vercel would send Datadog for it (vercel_drain.py).
+_drain = vercel_drain.Drain(BRANDS, STATE_DIR)
 
 
 def _tag_brand(brand) -> None:
@@ -295,9 +300,37 @@ def _tag_root(**tags) -> None:
 async def tag_brand(request: Request, call_next):
     """Brand from the URL (/<brand>/...), the ?brand= query, or the page the
     API call came from (Referer); handlers with a JSON body re-tag from it."""
-    _tag_brand(_brand_from_path(request.url.path) or request.query_params.get("brand")
-               or _brand_from_path(urlparse(request.headers.get("referer", "")).path))
-    return await call_next(request)
+    brand = (_brand_from_path(request.url.path) or request.query_params.get("brand")
+             or _brand_from_path(urlparse(request.headers.get("referer", "")).path))
+    _tag_brand(brand)
+    _drain.tick()
+    path = request.url.path
+    if brand not in BRANDS or path.startswith(UNTRACED_PREFIXES):
+        return await call_next(request)
+    # Vercel routing: the shopper's edge PoP (stable per RUM session) and the
+    # Function region it runs in; on the request span and in the drain records.
+    client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        request.client.host if request.client else "")
+    ua, referer = request.headers.get("user-agent", ""), request.headers.get("referer", "")
+    pop = vercel_drain.edge_region(vercel_drain.session_key(request.cookies, client_ip, ua))
+    request.state.vercel_pop = pop
+    request.state.vercel_lines = []
+    _tag_root(**{"vercel.project": vercel_drain.project(brand), "vercel.edge_region": pop,
+                 "vercel.region": vercel_drain.FUNCTION_REGION[pop],
+                 "vercel.deployment_id": _drain.live[brand].id})
+    root = _tracer.current_root_span() if _tracer is not None else None
+    started = perf_counter()
+    response = await call_next(request)
+    if path.startswith("/api/"):
+        _drain.function(brand, pop, request.method, path, response.status_code,
+                        (perf_counter() - started) * 1000, int(response.headers.get("content-length") or 0),
+                        ua, referer, client_ip,
+                        trace_id=format(root.trace_id, "032x") if root is not None else "",
+                        span_id=format(root.span_id, "016x") if root is not None else "",
+                        lines=request.state.vercel_lines)
+    else:
+        _drain.page(brand, pop, path, ua, referer, client_ip)
+    return response
 
 
 def _state(name: str) -> dict:
@@ -381,7 +414,11 @@ async def checkout(request: Request) -> JSONResponse:
     except (TypeError, ValueError):
         total = 0.0
     if card:
+        _drain.firewall(brand, getattr(request.state, "vercel_pop", "iad1"), "/api/checkout",
+                        request.headers.get("user-agent", ""),
+                        request.headers.get("x-forwarded-for", "").split(",")[0].strip())
         return await _authorize_card(brand, card, total)
+    await _edge_config_read(request, brand)
     s = _state("retail-checkout.json")
     fail_rate = BASELINE_FAIL_RATE
     latency = random.uniform(0.35, 0.8)
@@ -419,6 +456,23 @@ async def checkout(request: Request) -> JSONResponse:
     # Same order.id as Fabric's spans and the store pickup: one APM search, tap to pickup.
     _tag_root(**{"order.id": order_id, "order.fulfillment": fulfillment["type"]})
     return JSONResponse({"ok": True, "order_id": order_id, "method": method, "fulfillment": fulfillment})
+
+
+async def _edge_config_read(request: Request, brand: str) -> None:
+    """Deployments that read checkout promo rules from Vercel Edge Config (the
+    `vercel-region` incident's) do it here; reads from cle1 go slow then."""
+    pop = getattr(request.state, "vercel_pop", "iad1")
+    region = vercel_drain.FUNCTION_REGION.get(pop, "iad1")
+    delay = _drain.edge_config_delay(brand, region)
+    if delay is None:
+        return
+    with _span("edge-config.get", "vercel-edge-config", brand=brand,
+               **{"edge_config.key": "checkout-promo-rules", "vercel.region": region}):
+        await asyncio.sleep(delay)
+    if delay > 0.25 and hasattr(request.state, "vercel_lines"):
+        request.state.vercel_lines.append(
+            ("warning", f'[edge-config] get("checkout-promo-rules") took {int(delay * 1000)}ms in {region}, '
+                        "over the 250ms budget"))
 
 
 async def _fabric_order(brand: str, items: list, total: float, method: str, fulfillment: dict, shopper: str) -> str:
@@ -622,6 +676,9 @@ INCIDENTS = {
     # Consumed by the product-content agent (docker/fabric_commerce), not the simulator.
     "content-drift": {"title": "Talbots: PDP copy prompt v3.3 rollout → invented fiber claims",
                       "state": "retail-content.json"},
+    # Consumed by the storefront itself (vercel_drain.py).
+    "vercel-region": {"title": "Chico's: Vercel checkout slow in cle1 (Edge Config read after a deploy)",
+                      "state": vercel_drain.STATE_FILE},
 }
 
 
