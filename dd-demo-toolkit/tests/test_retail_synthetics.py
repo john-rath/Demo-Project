@@ -79,14 +79,14 @@ def test_default_plan_fits_the_aop_browser_quota_and_covers_every_brand(ms):
         assert (journey in names) != (journey + " (API)" in names)  # exactly one journey kind
         assert f"[Retail] {name} checkout API (standard pay)" in names
     assert ms.EXPRESS_TEST_NAME in names
-    assert len(ms.BRANDS) == 8 and len(tests) == 17
+    assert len(ms.BRANDS) == 8 and len(tests) == 20
 
 
 def test_all_browser_mode_once_the_quota_is_raised(ms):
     tests = ms.all_test_payloads(PL, browser=ms.browser_brands("all"))
     browser = [t for t in tests if t["type"] == "browser"]
     assert len(browser) == 9
-    assert not [t for t in tests if t.get("subtype") == "multi"]
+    assert not [t for t in tests if t["name"].endswith("(API)")]
     for slug, name in ms.BRANDS.items():
         assert any(t["name"] == f"[Retail] {name} checkout journey" for t in browser)
 
@@ -113,8 +113,8 @@ def test_every_test_is_one_brand_named_by_its_display_name(ms):
 def test_every_test_runs_from_the_private_location_with_the_managed_tags(ms):
     for t in ms.all_test_payloads(PL):
         assert t["locations"] == [PL]
-        assert {"vertical:retail", "dd-demo-toolkit:true", "team:dd-demo-retail",
-                "service:knitwell-storefront"} <= set(t["tags"])
+        service = f"service:{_brand(t)}-cloud-pos" if "cloud POS" in t["name"] else "service:knitwell-storefront"
+        assert {"vertical:retail", "dd-demo-toolkit:true", "team:dd-demo-retail", service} <= set(t["tags"])
         assert ms.is_managed(t)
         # Only existing tag keys (STYLE_GUIDE §2): brand is a retail location dimension.
         assert {tag.split(":", 1)[0] for tag in t["tags"]} <= {"vertical", "dd-demo-toolkit", "team",
@@ -196,14 +196,36 @@ def test_first_sku_matches_the_storefront_catalog(ms):
         assert ms._first_sku(slug) == f"{slug}-{cats.get(slug, default).lower()}-0"
 
 
+def test_cloud_pos_sale_per_pilot_brand(ms):
+    """Regression (2026-12-08): the deck's tap-to-pickup story had Synthetics on the
+    web checkout only; nothing tested the store register."""
+    pos = [t for t in ms.all_test_payloads(PL) if "cloud POS" in t["name"]]
+    assert sorted(_brand(t) for t in pos) == sorted(ms.POS_BRANDS) == ["chicos", "soma", "whbm"]
+    for t in pos:
+        brand = _brand(t)
+        assert t["type"] == "api" and t["subtype"] == "multi"
+        catalog, scan, tender = t["config"]["steps"]
+        assert catalog["request"]["url"] == f"{ms.DEFAULT_POS_URL}/api/pos/catalog?brand={brand}"
+        assert {v["name"] for v in catalog["extractedValues"]} == {"SKU", "ITEM", "PRICE"}
+        assert scan["request"]["url"].endswith("/api/pos/scan") and "{{ SKU }}" in scan["request"]["body"]
+        body = tender["request"]["body"]
+        assert tender["request"]["url"].endswith("/api/pos/tender")
+        # Gift card: the simulated terminal declines a share of cards on purpose.
+        assert '"method": "gift_card"' in body and "{{ PRICE }}" in body
+        filled = json.loads(body.replace("{{ SKU }}", "x").replace("{{ ITEM }}", "y").replace("{{ PRICE }}", "9"))
+        assert filled["brand"] == brand and filled["items"] == [{"sku": "x", "name": "y", "price": 9}]
+        assert any(isinstance(a["target"], dict) and a["target"].get("targetValue") == "KW-S"
+                   for a in tender["assertions"])
+
+
 def test_upsert_creates_then_updates_in_place(ms, capsys):
     dd = FakeDatadog()
     first = ms.upsert_tests(dd, ms.all_test_payloads(PL))
-    assert len(first) == 17 and len(dd.tests) == 17
+    assert len(first) == 20 and len(dd.tests) == 20
     second = ms.upsert_tests(dd, ms.all_test_payloads(PL))
     assert second == first  # same public IDs: updated, not duplicated
-    assert len(dd.tests) == 17
-    assert sum(1 for m, _ in dd.calls if m == "PUT") == 17
+    assert len(dd.tests) == 20
+    assert sum(1 for m, _ in dd.calls if m == "PUT") == 20
 
 
 def test_switching_to_all_browser_prunes_the_api_journeys_first(ms):
@@ -240,7 +262,7 @@ def test_delete_only_removes_managed_tests(ms):
                      "tags": ms.TAGS}
     dd.tests[other_session["public_id"]] = other_session
     deleted = ms.delete_tests(dd)
-    assert len(deleted) == 17
+    assert len(deleted) == 20
     assert sorted(dd.tests) == ["62e-mdm-v4h", "zzz-zzz-zzz"]  # same tags, not our name: kept
 
 
@@ -286,7 +308,7 @@ def test_upsert_keeps_going_past_a_rejected_test_then_fails(ms):
     dd = QuotaDatadog()
     with pytest.raises(SystemExit, match="2 test"):
         ms.upsert_tests(dd, ms.all_test_payloads(PL))
-    assert sum(1 for t in dd.tests.values() if t["type"] == "api") == 12  # API tests still deployed
+    assert sum(1 for t in dd.tests.values() if t["type"] == "api") == 15  # API tests still deployed
 
 
 def test_pause_browser_only_touches_our_browser_tests_and_run_skips_paused(ms):
@@ -307,7 +329,7 @@ def test_pause_browser_only_touches_our_browser_tests_and_run_skips_paused(ms):
     paused = ms.set_browser_status(dd, "paused")
     assert len(paused) == 5 and all(dd.tests[p]["type"] == "browser" for p in paused)
     ms.trigger_tests(dd)
-    assert len(dd.triggered) == 12 and not set(dd.triggered) & set(paused)
+    assert len(dd.triggered) == 15 and not set(dd.triggered) & set(paused)
 
 
 

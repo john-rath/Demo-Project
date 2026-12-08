@@ -99,6 +99,11 @@ EXPRESS_PROBES = 3  # fresh-shopper express attempts after the main journey
 BROWSER_TICK_SEC = 300
 API_TICK_SEC = 60
 
+# The cloud POS pilot brands (docker/knitwell_pos POS_PILOT_BRANDS); the other
+# five run the legacy Xstore lanes, which have no HTTP register to test.
+POS_BRANDS = ("chicos", "soma", "whbm")
+DEFAULT_POS_URL = "http://retail-pos:8080"
+
 # Clicks Express Pay when the express-pay-v2 flag offers it, else Place order.
 # Synchronous on purpose: the next step waits for the outcome.
 PAY_EXPRESS_IF_OFFERED_JS = (
@@ -126,6 +131,10 @@ def api_test_name(brand: str) -> str:
     return f"[Retail] {BRANDS[brand]} checkout API (standard pay)"
 
 
+def pos_test_name(brand: str) -> str:
+    return f"[Retail] {BRANDS[brand]} cloud POS sale"
+
+
 EXPRESS_TEST_NAME = f"[Retail] {BRANDS[EXPRESS_BRAND]} express pay checkout"
 # Names earlier versions created; pruned on create, removed on delete.
 LEGACY_NAMES = {"[Retail] Checkout API (standard pay)"}
@@ -136,7 +145,7 @@ def known_names() -> set:
     names = {EXPRESS_TEST_NAME} | LEGACY_NAMES
     for b in BRANDS:
         names |= {browser_test_name(b), api_journey_name(b), api_test_name(b)}
-    return names
+    return names | {pos_test_name(b) for b in POS_BRANDS}
 
 
 def browser_brands(value: Optional[str]) -> List[str]:
@@ -355,11 +364,65 @@ def api_journey_payload(brand: str, pl_id: str, base_url: str = DEFAULT_URL) -> 
     }
 
 
+def pos_test_payload(brand: str, pl_id: str, pos_url: str = DEFAULT_POS_URL) -> Dict[str, Any]:
+    """One sale on the brand's cloud POS register: catalog, scan, tender. Gift card,
+    because the simulated terminal declines a share of cards on purpose and a
+    synthetic must not fail at random; the sale still runs the payment
+    orchestrator and lands in Fabric OMS, the same path as the store's."""
+    name = BRANDS[brand]
+    json_headers = {"Content-Type": "application/json"}
+    item = '{"sku": "{{ SKU }}", "name": "{{ ITEM }}", "price": {{ PRICE }}}'
+    steps = [
+        {**_http_step(f"{name} register catalog",
+                      {"method": "GET", "url": f"{pos_url}/api/pos/catalog?brand={brand}", "timeout": 15},
+                      [{"type": "statusCode", "operator": "is", "target": 200},
+                       {"type": "body", "operator": "validatesJSONPath",
+                        "target": {"jsonPath": "$.products[0].sku", "operator": "contains", "targetValue": brand}}]),
+         "extractedValues": [
+             {"name": var, "type": "http_body", "field": "", "secure": False,
+              "parser": {"type": "json_path", "value": f"$.products[0].{field}"}}
+             for var, field in (("SKU", "sku"), ("ITEM", "name"), ("PRICE", "price"))]},
+        _http_step(f"{name} scan item",
+                   {"method": "POST", "url": f"{pos_url}/api/pos/scan", "headers": json_headers, "timeout": 15,
+                    "body": f'{{"brand": "{brand}", "lane": "synthetics", "sku": "{{{{ SKU }}}}"}}'},
+                   [{"type": "statusCode", "operator": "is", "target": 200},
+                    {"type": "body", "operator": "validatesJSONPath",
+                     "target": {"jsonPath": "$.ok", "operator": "is", "targetValue": "true"}}]),
+        _http_step(f"{name} tender (gift card)",
+                   {"method": "POST", "url": f"{pos_url}/api/pos/tender", "headers": json_headers, "timeout": 15,
+                    "body": f'{{"brand": "{brand}", "lane": "synthetics", "method": "gift_card", "items": [{item}]}}'},
+                   [{"type": "statusCode", "operator": "is", "target": 200},
+                    {"type": "responseTime", "operator": "lessThan", "target": 5000},
+                    {"type": "body", "operator": "validatesJSONPath",
+                     "target": {"jsonPath": "$.ok", "operator": "is", "targetValue": "true"}},
+                    {"type": "body", "operator": "validatesJSONPath",
+                     "target": {"jsonPath": "$.order_id", "operator": "contains", "targetValue": "KW-S"}}]),
+    ]
+    return {
+        "name": pos_test_name(brand),
+        "type": "api",
+        "subtype": "multi",
+        "status": "live",
+        "message": f"{name} cloud POS can't ring a sale (catalog, scan or tender into Fabric OMS is failing).",
+        "tags": [t for t in TAGS if not t.startswith("service:")] + [f"service:{brand}-cloud-pos", f"brand:{brand}"],
+        "locations": [pl_id],
+        "config": {"steps": steps, "assertions": []},
+        "options": {
+            "tick_every": BROWSER_TICK_SEC,
+            "min_failure_duration": 0,
+            "min_location_failed": 1,
+            "retry": {"count": 1, "interval": 1000},
+            "monitor_options": {"renotify_interval": 0},
+        },
+    }
+
+
 def all_test_payloads(pl_id: str, base_url: str = DEFAULT_URL, rum_app_id: Optional[str] = None,
                       client_token_id: Optional[int] = None,
-                      browser: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+                      browser: Optional[List[str]] = None, pos_url: str = DEFAULT_POS_URL) -> List[Dict[str, Any]]:
     """The full plan: per brand, one checkout journey (browser or API) and one
-    checkout API test; plus the LOFT express-pay browser test."""
+    checkout API test; the LOFT express-pay browser test; and a sale on each
+    cloud POS brand's register."""
     browser = list(DEFAULT_BROWSER_BRANDS) if browser is None else browser
     tests = []
     for b in BRANDS:
@@ -370,6 +433,7 @@ def all_test_payloads(pl_id: str, base_url: str = DEFAULT_URL, rum_app_id: Optio
     tests.append(browser_test_payload(EXPRESS_BRAND, pl_id, base_url, rum_app_id, express=True,
                                       client_token_id=client_token_id))
     tests += [api_test_payload(b, pl_id, base_url) for b in BRANDS]
+    tests += [pos_test_payload(b, pl_id, pos_url) for b in POS_BRANDS]
     return tests
 
 
@@ -387,7 +451,9 @@ def is_managed(test: Dict[str, Any]) -> bool:
     """A test this script owns: the managed tags AND a name it creates, so other
     sessions' knitwell-storefront tests are never updated or deleted."""
     tags = set(test.get("tags") or [])
-    return {"dd-demo-toolkit:true", "vertical:retail", "service:knitwell-storefront"} <= tags \
+    service_ok = "service:knitwell-storefront" in tags or any(
+        t == f"service:{b}-cloud-pos" for t in tags for b in POS_BRANDS)
+    return {"dd-demo-toolkit:true", "vertical:retail"} <= tags and service_ok \
         and test.get("name") in known_names()
 
 
@@ -555,7 +621,8 @@ def main(argv: List[str]) -> None:
             sys.exit(str(e))
         print(f"  browser journeys: {', '.join(browser)}; API journeys for the rest")
         payloads = all_test_payloads(pl_id, os.getenv("RETAIL_STOREFRONT_URL", DEFAULT_URL),
-                                     rum_app_id, rum_client_token_id(client, rum_app_id), browser=browser)
+                                     rum_app_id, rum_client_token_id(client, rum_app_id), browser=browser,
+                                     pos_url=os.getenv("RETAIL_POS_URL", DEFAULT_POS_URL))
         upsert_tests(client, payloads)
     elif action == "run":
         trigger_tests(client)

@@ -620,6 +620,9 @@ The `synthetics` profile turns on (Makefile + UI) once
 - Every test is ONE brand (`brand:<slug>`, display name in the test name); never
   a blended pool. Per brand: a checkout journey (browser, or a multistep API test
   for brands without a browser slot) + a checkout API test; LOFT adds express pay.
+  Each cloud POS pilot brand (Chico's, Soma, WHBM) also gets "<brand> cloud POS
+  sale" (multistep API: catalog, scan, tender into Fabric OMS, `service:<brand>-cloud-pos`),
+  paid by gift card because the simulated terminal declines a share of cards.
 - AOP caps browser tests org-wide (402 "Quota reached for browser tests: 5"), so 4
   brands get browser journeys by default; `make retail-synthetics-create
   SYNTH_BROWSER_BRANDS=all` switches every brand once the quota is raised (it prunes
