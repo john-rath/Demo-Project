@@ -655,7 +655,8 @@ flags this as DDD008.
 splits `by {brand}`, follows `$brand`, or says it is an all-brands or shared
 view in its title or its section header ("all brands", "shared by all
 brands"). Monitors group `by {brand,...}` unless the source has no brand by
-design. Single-instance devices (`count: 1`) would otherwise round-robin onto
+design, or per-brand volume is too thin to alert on (the service-wide
+checkout-service error ratio). Single-instance devices (`count: 1`) would otherwise round-robin onto
 the first brand, so shared ones need `location: {brand: null}` (the retail
 `rec_eval_node` was stamped `brand:ann-taylor` this way). Enforced by
 `tests/test_retail_brand_separation.py`.
