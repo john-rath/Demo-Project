@@ -366,28 +366,28 @@ port 8126 on the compose network).
 - Dashboard: the `$brand` template variable on **KnitWell: Data, Delivery &
   Cloud Cost** (warehouse row).
 
-Monitors: Deploy creates the eight brand monitors from
+Monitors: Deploy creates the eight brand monitors and the job monitor from
 `verticals/retail/extensions.py` (tagged `vertical:retail dd-demo-toolkit:true
-team:dd-demo-retail incident_domain:data-quality brand:<slug>`), and teardown
-deletes them with the other retail monitors. They are anchored by schema and
-table name (`name:inventory_levels AND schema:<schema> AND database:knitwell`),
-not by catalog entity ID, so they deploy on a fresh org before the warehouse
-has run; the Agent receives each one's SQL once its table is in the catalog
-(checked 2026-12-08: delivered in about 80 seconds, then values every 5
-minutes). A redeploy gives them new IDs. The IDs below are the original
-hand-made set, kept for the history; the next Deploy replaces them:
+team:dd-demo-retail incident_domain:data-quality`, plus `brand:<slug>` on the
+brand monitors), and teardown deletes them with the other retail monitors. The
+brand monitors are anchored by schema and table name (`name:inventory_levels
+AND schema:<schema> AND database:knitwell`), not by catalog entity ID, so they
+deploy on a fresh org before the warehouse has run; the Agent receives each
+one's SQL once its table is in the catalog (checked 2026-12-08: delivered in
+about 80 seconds, then values every 5 minutes). Every `setup --clean` gives
+them new IDs, so find them by name:
 
-| ID | Brand | Monitor |
-|---|---|---|
-| 351167230 | Ann Taylor | `[KnitWell] Ann Taylor: inventory stale over 5 min` |
-| 351166093 | LOFT | `[KnitWell] LOFT: inventory stale over 5 min` |
-| 351156803 | Talbots | `[KnitWell] Talbots: inventory stale over 5 min` |
-| 351166095 | Chico's | `[KnitWell] Chico's: inventory stale over 5 min` |
-| 351166097 | WHBM | `[KnitWell] White House Black Market: inventory stale over 5 min` |
-| 351166100 | Soma | `[KnitWell] Soma: inventory stale over 5 min` |
-| 351166101 | Lane Bryant | `[KnitWell] Lane Bryant: inventory stale over 5 min` |
-| 351166103 | Haven Well Within | `[KnitWell] Haven Well Within: inventory stale over 5 min` |
-| 351156800 | all, grouped by job | `[KnitWell] Inventory feed job failing, by brand (OpenLineage)`: failed runs of `inventory_feed.*`, one group per brand job. Accepted by the API but still **No Data** (see limits). |
+| Brand | Monitor |
+|---|---|
+| Ann Taylor | `[KnitWell] Ann Taylor: inventory stale over 5 min` |
+| LOFT | `[KnitWell] LOFT: inventory stale over 5 min` |
+| Talbots | `[KnitWell] Talbots: inventory stale over 5 min` |
+| Chico's | `[KnitWell] Chico's: inventory stale over 5 min` |
+| WHBM | `[KnitWell] White House Black Market: inventory stale over 5 min` |
+| Soma | `[KnitWell] Soma: inventory stale over 5 min` |
+| Lane Bryant | `[KnitWell] Lane Bryant: inventory stale over 5 min` |
+| Haven Well Within | `[KnitWell] Haven Well Within: inventory stale over 5 min` |
+| all, one group per brand job | `[KnitWell] Inventory feed job failing, by brand (OpenLineage)`: failed runs of `inventory_feed.*` (`data-jobs alert`, `query_dialect: aastra`, jobs found by the catalog search ``search for data_job where `integration:knitwell-feeds AND name:inventory_feed.*` ``). |
 
 The eight brand monitors are `data-quality alert`, custom SQL, anchored on that
 brand's own `<schema>.inventory_levels` table (so each shows on that table's
@@ -414,12 +414,15 @@ Real limits, stated plainly:
   org today (checked 2026-12-03: queries delivered to the Agent, results
   reported, per-brand monitor groups live). It needs Agent 7.81.0 or later and
   Remote Configuration on the org, the API key and the Agent (all three on).
-- The job monitor stays **No Data** with `job_type` `custom.ol.knitwell_feeds.job`,
-  `custom.ol.knitwell-feeds` and `custom.ol.knitwell_feeds`, although the runs and
-  failures are in Datadog (Jobs page, error spans, `data_jobs.completed_duration`
-  with `status:error`). Create it once in the UI (Monitors > New Monitor > Data
-  Observability > Job, Technology: the custom OpenLineage `knitwell-feeds` jobs,
-  filter `name:inventory_feed.*`, Job failure = 1), then copy its JSON here.
+- The job monitor needs `query_dialect: aastra`. With the `metric` dialect the
+  API accepts it but it stays **No Data** whatever the `job_type`, although the
+  runs and failures are in Datadog (Jobs page, error spans,
+  `data_jobs.completed_duration` with `status:error`). With `aastra`, 8 brand
+  groups appear within a couple of minutes. Checked 2026-12-08 with
+  `make incident NAME=stale-inventory`: the first Talbots FAIL run landed at
+  04:20 and the Talbots group alerted at 04:22, the other seven stayed OK. That
+  is the fastest Data Observability signal in the incident, well before the
+  staleness monitor.
 - The Talbots incident lasts about 9 minutes, Talbots crosses 5 minutes stale
   about 6 minutes in, and the monitors run every 5 minutes, so the alert lands
   late in the incident or just after it (one evaluation, sometimes none).

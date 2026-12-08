@@ -597,8 +597,10 @@ Lessons: custom SQL data quality monitors that return group columns must set
 `monitor_options.group_by_columns` (else 400); Postgres has no table
 last-modified time, so table freshness needs custom SQL over `updated_at`; the
 monitor SQL reaches the Agent over Remote Config (`DO_QUERY_ACTIONS`) and is
-merged into its Postgres check. The API-created `data-jobs alert` for the OL job
-stayed No Data (job_type unresolved); create that one in the UI. Data
+merged into its Postgres check. The `data-jobs alert` for the OL jobs needs
+`query_dialect: aastra` with a catalog search (`search for data_job where
+\`integration:knitwell-feeds AND name:inventory_feed.*\``); the `metric` dialect
+is accepted but stays No Data. Deploy creates it (`extensions.py`). Data
 Observability for PostgreSQL is Preview but enabled in AOP. Details and monitor
 IDs: `verticals/retail/README.md`. Tests: `tests/test_retail_feed_loader.py`.
 

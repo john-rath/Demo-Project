@@ -93,6 +93,8 @@ def test_deploy_creates_one_name_anchored_freshness_monitor_per_brand(ext, monke
     api = FakeAPI()
     result = ext.deploy(api, "retail")
     posts = [b for m, e, b in api.calls if m == "POST" and e == "/api/v1/monitor"]
+    assert [p["name"] for p in posts].count(ext.JOB_MONITOR_NAME) == 1
+    posts = [p for p in posts if p["name"] != ext.JOB_MONITOR_NAME]
     assert len(posts) == 8 and result["total_errors"] == 0
     brands = {next(t for t in p["tags"] if t.startswith("brand:")) for p in posts}
     assert len(brands) == 8, "one monitor per brand, never a blended one"
@@ -117,9 +119,28 @@ def test_deploy_without_clean_updates_instead_of_duplicating(ext, monkeypatch):
                   filters=[{"id": "rf1", "attributes": {"name": ext.RETENTION_FILTER["name"]}}])
     result = ext.deploy(api, "retail")
     assert ("PUT", "/api/v1/monitor/42") in [(m, e) for m, e, _ in api.calls]
-    assert sum(1 for m, e, _ in api.calls if m == "POST" and e == "/api/v1/monitor") == 7
+    assert sum(1 for m, e, _ in api.calls if m == "POST" and e == "/api/v1/monitor") == 8
     assert not any(m == "POST" and "retention-filters" in e for m, e, _ in api.calls), "filter duplicated"
     assert any("Synthetics" in s for s in result["skipped"])
+
+
+def test_deploy_creates_the_openlineage_job_monitor_with_the_aastra_dialect(ext, monkeypatch):
+    """Regression (2026-12-08): the job monitor was created by hand once, stayed No Data
+    (metric dialect), and the next Deploy's vertical teardown deleted it for good."""
+    monkeypatch.setattr(ext, "_synthetics", lambda: (None, "not mounted"))
+    api = FakeAPI()
+    ext.deploy(api, "retail")
+    body = next(b for m, e, b in api.calls
+                if m == "POST" and e == "/api/v1/monitor" and b["name"] == ext.JOB_MONITOR_NAME)
+    assert body["type"] == "data-jobs alert"
+    assert body["query"].startswith('formula("failed_runs(run_query)").by(entity_id,name)')
+    assert {"vertical:retail", "dd-demo-toolkit:true"} <= set(body["tags"]), "teardown must find it"
+    var = body["options"]["variables"][0]
+    assert var["name"] == "run_query" and var["query_dialect"] == "aastra"
+    assert var["job_type"].startswith("custom.ol.")
+    # A catalog search by name, so it covers each brand's job and deploys on a fresh org.
+    assert var["jobs_query"].startswith("search for data_job where ")
+    assert "name:inventory_feed.*" in var["jobs_query"] and "entity_id" not in var["jobs_query"]
 
 
 def test_deploy_skips_synthetics_until_the_private_location_exists(ext, monkeypatch):

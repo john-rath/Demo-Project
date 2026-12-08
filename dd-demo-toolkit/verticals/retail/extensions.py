@@ -9,6 +9,9 @@ rebuild through the UI matches the live demo and nothing lingers.
     catalog entity ID, so it deploys on a fresh org before the warehouse has
     ever run; the Agent receives the SQL over Remote Configuration once the
     table is in the catalog (verified 2026-12-08: delivered in about 80s).
+    Plus the OpenLineage job-failure monitor, one group per brand's inventory
+    feed job. It needs the `aastra` query dialect (a catalog search for the
+    jobs): with the `metric` dialect the API accepts it but it stays No Data.
     Monitors carry the toolkit tags, so MonitorManager's teardown removes them.
   * APM retention filter: keeps every storefront trace (RUM -> APM linking,
     Session Replay -> error trace), matched by name, created when missing.
@@ -17,9 +20,6 @@ rebuild through the UI matches the live demo and nothing lingers.
     the private location (`make retail-synthetics-pl`, once per org); without
     it the tests are skipped with a note. Teardown deletes the tests and keeps
     the private location, whose config the running worker depends on.
-
-The OpenLineage job-failure monitor is not here: the API accepts a data-jobs
-monitor but it stays No Data, so it is created once in the UI (README).
 """
 
 import importlib.util
@@ -96,6 +96,38 @@ def stale_monitor(slug: str, schema: str, display: str, vertical_name: str = "re
     }
 
 
+JOB_MONITOR_NAME = "[KnitWell] Inventory feed job failing, by brand (OpenLineage)"
+
+
+def job_monitor(vertical_name: str = "retail") -> Dict[str, Any]:
+    """Failed runs of each brand's `inventory_feed.<schema>` job, one group per job."""
+    return {
+        "name": JOB_MONITOR_NAME,
+        "type": "data-jobs alert",
+        "query": 'formula("failed_runs(run_query)").by(entity_id,name).last("1h") > 0',
+        "message": (
+            "Inventory feed job `{{name.name}}` failed (OpenLineage, `retail-feed-loader`). That "
+            "brand's `inventory_levels` table stops loading and goes stale; each brand is its own "
+            "job and schema, so the other brands keep loading."
+        ),
+        "tags": [f"vertical:{vertical_name}", "dd-demo-toolkit:true", "team:dd-demo-retail",
+                 "incident_domain:data-quality", "env:demo", "service:inventory-availability-api"],
+        "priority": 3,
+        "options": {
+            "thresholds": {"critical": 0},
+            "notify_no_data": False,
+            "include_tags": True,
+            "variables": [{
+                "name": "run_query",
+                "job_type": "custom.ol.knitwell-feeds",
+                "query_dialect": "aastra",
+                "jobs_query": ("search for data_job where "
+                               "`integration:knitwell-feeds AND name:inventory_feed.*`"),
+            }],
+        },
+    }
+
+
 def _result() -> Dict[str, Any]:
     return {"created_names": [], "deleted_names": [], "skipped": [], "errors": [],
             "total_created": 0, "total_deleted": 0, "total_errors": 0}
@@ -115,8 +147,8 @@ def _deploy_stale_monitors(api_client, vertical_name: str, dry_run: bool, result
         listed = api_client.list_monitors()
         for m in listed if isinstance(listed, list) else listed.get("monitors", []):
             existing.setdefault(m.get("name"), m.get("id"))
-    for slug, schema, display in BRANDS:
-        body = stale_monitor(slug, schema, display, vertical_name)
+    bodies = [stale_monitor(slug, schema, display, vertical_name) for slug, schema, display in BRANDS]
+    for body in bodies + [job_monitor(vertical_name)]:
         if dry_run:
             result["created_names"].append(body["name"])
             result["total_created"] += 1
