@@ -327,6 +327,31 @@
     <!-- =========================== STATUS TAB ============================== -->
     <!-- ======================= WASTEMANAGEMENT TAB ======================= -->
     <section class="tab-panel" data-tab-panel="wm" hidden>
+      <section class="card" id="card-retail">
+        <h2>KnitWell (retail): one-time setup and demo control</h2>
+        <p class="muted">
+          Deploy builds every KnitWell asset (dashboards, monitors, workflows, the
+          per-brand Data Observability monitors, the storefront trace retention
+          filter and the Synthetics tests) and teardown removes them all. The
+          Synthetics tests need the private location below, once per org: create it,
+          then Stop and Start the simulator (its worker starts with the stack) and
+          Deploy again. Incidents and the Express Pay rotation are on the storefront's
+          <a href="http://localhost:8810/_demo" target="_blank" rel="noopener">demo control page</a>.
+        </p>
+        <div class="row process-row" data-process="retail-synthetics-pl">
+          <div class="process-status">
+            <span class="process-name">retail-synthetics-pl</span>
+            <span class="status-pill" data-state="idle">idle</span>
+            <span class="muted process-uptime"></span>
+            <span class="muted process-info">one-shot, once per org: create the "KnitWell Stores Lab (demo)" private location and save its worker config to .secrets/</span>
+          </div>
+          <div class="process-actions">
+            <button class="primary" data-action="start">Create private location</button>
+            <button data-action="stop" disabled>Stop</button>
+          </div>
+        </div>
+      </section>
+
       <section class="card" id="card-wm">
         <h2>WasteManagement — art of the possible</h2>
         <p class="muted">

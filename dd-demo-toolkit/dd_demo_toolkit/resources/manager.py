@@ -20,6 +20,7 @@ from dd_demo_toolkit.resources.incidents import IncidentManager
 from dd_demo_toolkit.resources.cases import CaseManager
 from dd_demo_toolkit.resources.sds import SDSManager
 from dd_demo_toolkit.resources.teams import TeamManager
+from dd_demo_toolkit.resources.extensions import ExtensionManager
 
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,8 @@ class ResourceManager:
         "incidents": IncidentManager,
         "cases": CaseManager,
         "sds": SDSManager,
+        # Last: per-vertical hooks may reference anything deployed before them.
+        "extensions": ExtensionManager,
     }
 
     def __init__(self, verticals_dir: str = "verticals") -> None:
@@ -62,6 +65,7 @@ class ResourceManager:
         self.incident_manager = IncidentManager()
         self.case_manager = CaseManager(verticals_dir=verticals_dir)
         self.sds_manager = SDSManager()
+        self.extension_manager = ExtensionManager(verticals_dir=verticals_dir)
 
     def deploy_all(
         self,
@@ -373,6 +377,11 @@ class ResourceManager:
                     result = self.sds_manager.deploy(
                         str(vertical_path), api_client, tags, dry_run
                     )
+                elif resource_type == "extensions":
+                    result = self.extension_manager.deploy(
+                        str(vertical_path), api_client, tags, dry_run,
+                        vertical_name=vertical_name,
+                    )
 
                 results[resource_type] = result
                 total_created += result.get("total_created", 0)
@@ -506,6 +515,8 @@ class ResourceManager:
                     result = self.case_manager.teardown(api_client, vertical_name, dry_run)
                 elif resource_type == "sds":
                     result = self.sds_manager.teardown(api_client, vertical_name, dry_run)
+                elif resource_type == "extensions":
+                    result = self.extension_manager.teardown(api_client, vertical_name, dry_run)
 
                 results[resource_type] = result
                 total_deleted += result.get("total_deleted", 0)

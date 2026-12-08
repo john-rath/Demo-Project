@@ -24,7 +24,7 @@ from dd_demo_toolkit.resources.manager import ResourceManager
 
 ALL_RESOURCE_TYPES = [
     "teams", "dashboards", "monitors", "notebooks", "slos", "services",
-    "workflows", "incidents", "cases", "sds", "rum_operations",
+    "workflows", "incidents", "cases", "sds", "rum_operations", "extensions",
 ]
 
 

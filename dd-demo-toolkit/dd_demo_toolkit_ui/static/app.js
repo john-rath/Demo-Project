@@ -68,6 +68,8 @@
       "setup":        { state: "idle", pid: null, started_at: null, uptime_seconds: null, exit_code: null, last_error: null },
       "teardown":     { state: "idle", pid: null, started_at: null, uptime_seconds: null, exit_code: null, last_error: null },
       "teardown-all": { state: "idle", pid: null, started_at: null, uptime_seconds: null, exit_code: null, last_error: null },
+      // KnitWell retail one-time setup (plain-Python child).
+      "retail-synthetics-pl": { state: "idle", pid: null, started_at: null, uptime_seconds: null, exit_code: null, last_error: null },
       // WasteManagement art-of-the-possible (plain-Python children).
       "wm-fleet":           { state: "idle", pid: null, started_at: null, uptime_seconds: null, exit_code: null, last_error: null },
       "wm-tunnel":          { state: "idle", pid: null, started_at: null, uptime_seconds: null, exit_code: null, last_error: null },

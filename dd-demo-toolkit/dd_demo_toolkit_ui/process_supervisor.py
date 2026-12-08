@@ -132,6 +132,18 @@ PROCESS_DEFS: Dict[str, Dict[str, object]] = {
     # ps` against them. The UI server is launched via `op run` (see
     # _validate_env_resolved), so spawned children inherit DD_API_KEY/DD_APP_KEY.
     # Optional per-def `env` is merged over the inherited environment at spawn.
+    "retail-synthetics-pl": {
+        # one-shot, once per org: the KnitWell Synthetics private location. Writes
+        # the worker config to .secrets/synthetics-pl-config.json, whose presence
+        # turns the `synthetics` profile on for the next simulator Start; Deploy
+        # then creates the tests (verticals/retail/extensions.py).
+        "argv": [sys.executable, "docker/knitwell_storefront/synthetics/manage_synthetics.py",
+                 "private-location"],
+        "stop_signal": signal.SIGTERM,
+        "stop_followup_argv": None,
+        "long_running": False,
+        "compose_reconcile": False,
+    },
     "wm-fleet": {
         # trucks-as-hosts emitter + live map server (:8088)
         "argv": [sys.executable, "docker/waste_management/run.py"],

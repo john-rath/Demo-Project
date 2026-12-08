@@ -444,9 +444,11 @@ _preflight:  # internal: preflight gate for `make ui` — hard-stops only on blo
 	@./.venv-ui/bin/python -m dd_demo_toolkit_ui.doctor --quick
 
 _ui-docker-refresh:  # internal: Docker is OPTIONAL. If it's up, refresh images so the simulator/Deploy tabs are ready; if not, launch the UI in local mode.
+	@# Build only, never `down`: a running demo stack keeps running and the UI
+	@# adopts it (Simulator shows Running; Stop/Start recreate it from the fresh
+	@# images). Taking the stack down here silently killed a live demo.
 	@if docker info >/dev/null 2>&1; then \
-	    echo "  Docker detected — refreshing images for the simulator/Deploy tabs…"; \
-	    $(COMPOSE) $(_LIFECYCLE_PROFILES) down --remove-orphans >/dev/null 2>&1 || true; \
+	    echo "  Docker detected — refreshing images for the simulator/Deploy tabs (running containers keep running)…"; \
 	    $(COMPOSE) --profile setup --profile teardown --profile teardown-all $(_LIFECYCLE_PROFILES) build || true; \
 	else \
 	    echo "  Docker not running — launching the UI in local mode."; \

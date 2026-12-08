@@ -251,9 +251,16 @@ port 8126 on the compose network).
 - Dashboard: the `$brand` template variable on **KnitWell: Data, Delivery &
   Cloud Cost** (warehouse row).
 
-Monitors (created by API, tagged `vertical:retail team:dd-demo-retail
-incident_domain:data-quality`, deliberately NOT `dd-demo-toolkit:true` so a
-teardown does not delete them; they are not in `monitors.yaml`):
+Monitors: Deploy creates the eight brand monitors from
+`verticals/retail/extensions.py` (tagged `vertical:retail dd-demo-toolkit:true
+team:dd-demo-retail incident_domain:data-quality brand:<slug>`), and teardown
+deletes them with the other retail monitors. They are anchored by schema and
+table name (`name:inventory_levels AND schema:<schema> AND database:knitwell`),
+not by catalog entity ID, so they deploy on a fresh org before the warehouse
+has run; the Agent receives each one's SQL once its table is in the catalog
+(checked 2026-12-08: delivered in about 80 seconds, then values every 5
+minutes). A redeploy gives them new IDs. The IDs below are the original
+hand-made set, kept for the history; the next Deploy replaces them:
 
 | ID | Brand | Monitor |
 |---|---|---|

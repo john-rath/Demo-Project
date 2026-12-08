@@ -721,6 +721,36 @@ API client methods live in `utils/dd_api.py`
 
 ---
 
+## 6a6. Per-vertical extensions: Deploy rebuilds everything, teardown leaves nothing (2026-12-08)
+
+Assets the YAML/JSON managers can't express live in `verticals/<v>/extensions.py`
+(`deploy(api_client, vertical_name, dry_run)` / `teardown(...)`), run by the
+generic `extensions` resource type (`resources/extensions.py`), LAST in every
+`setup` / `setup --clean` / teardown, and for every vertical with the file in an
+`--all-verticals` sweep. Retail uses it for the per-brand Data Observability
+freshness monitors, the storefront APM retention filter and the KnitWell
+Synthetics tests (the setup/teardown containers mount
+`docker/knitwell_storefront/synthetics` read-only for that). Rules learned:
+
+- **Vertical teardown deletes every monitor tagged `vertical:<v>`**, toolkit tag
+  or not, so an asset created by hand with that tag is deleted by the next
+  Deploy and never recreated. Anything the demo needs must be in a manager or
+  an extension.
+- Data Observability monitors anchor on a table by NAME (`search for table where
+  \`name:<t> AND schema:<s> AND database:<db>\``), never a catalog entity ID: the
+  ID only exists after the warehouse has run, and differs per org. Verified: the
+  Agent receives the SQL over Remote Config and values flow.
+- Extensions are idempotent by name (update in place, never duplicate), so a
+  Deploy without `--clean` is safe.
+- RUM operations are listed at `GET /api/v2/rum/operations/search` (paged); the
+  old bare `GET /api/v2/rum/operations` was a 404, so teardown deleted none.
+- `make ui` only builds images; it no longer runs `compose down`, which used to
+  stop a live demo stack. The UI adopts running containers.
+- A teardown deletes EVERY resource tagged for the vertical, including other
+  sessions' new dashboards that aren't in this checkout. Merge their work first.
+
+Tests: `tests/test_retail_extensions.py`, `tests/test_rum_operations.py`.
+
 ## 6a5. KnitWell storefront: ddtrace, App & API Protection, LLM Obs (2026-12-03)
 
 `docker/knitwell_storefront/storefront.py` runs under `ddtrace-run` (compose

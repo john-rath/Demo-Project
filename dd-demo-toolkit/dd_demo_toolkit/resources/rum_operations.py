@@ -146,7 +146,17 @@ class RUMOperationManager:
         )
 
     def _list_toolkit_ops(self, api_client: DatadogAPIClient, vertical_name: Optional[str]) -> List[Dict[str, Any]]:
-        ops = api_client._request("GET", OPERATIONS_ENDPOINT).get("data", [])
+        # Listing is GET /operations/search (paged): a bare GET on /operations is a
+        # 404, so teardown used to find nothing and every Deploy left them behind.
+        ops: List[Dict[str, Any]] = []
+        offset = 0
+        while True:
+            page = api_client._request("GET", f"{OPERATIONS_ENDPOINT}/search",
+                                       params={"page[limit]": 100, "page[offset]": offset}).get("data", [])
+            ops += page
+            if len(page) < 100:
+                break
+            offset += 100
         want = "dd-demo-toolkit:true" if vertical_name is None else f"vertical:{vertical_name}"
         return [o for o in ops if want in o.get("attributes", {}).get("tags", [])]
 

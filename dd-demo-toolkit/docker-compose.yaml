@@ -90,6 +90,8 @@ services:
       - PYTHONUNBUFFERED=1
       - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make setup`}
       - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make setup`}
+      - DD_RUM_APPLICATION_ID=${DD_RUM_APPLICATION_ID:-}
+      - RETAIL_SYNTHETICS_BROWSER_BRANDS=${RETAIL_SYNTHETICS_BROWSER_BRANDS:-}
     # Live source mount — THIS is what makes `make ui` the single front door:
     # the UI's Deploy button runs `docker compose run setup`, and these read-only
     # mounts make it read the SE's CURRENT verticals/ + engine code instead of
@@ -100,6 +102,9 @@ services:
     volumes:
       - ./dd_demo_toolkit:/app/dd_demo_toolkit:ro
       - ./verticals:/app/verticals:ro
+      # Retail extensions (verticals/retail/extensions.py) manage the KnitWell Synthetics
+      # tests with this script, so Deploy rebuilds them and teardown removes them.
+      - ./docker/knitwell_storefront/synthetics:/app/docker/knitwell_storefront/synthetics:ro
     restart: "no"
     profiles:
       - setup
@@ -120,11 +125,16 @@ services:
       - PYTHONUNBUFFERED=1
       - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make teardown`}
       - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make teardown`}
+      - DD_RUM_APPLICATION_ID=${DD_RUM_APPLICATION_ID:-}
+      - RETAIL_SYNTHETICS_BROWSER_BRANDS=${RETAIL_SYNTHETICS_BROWSER_BRANDS:-}
     # Live source mount so teardown matches the SE's current verticals/ (it reads
     # the YAML to know which named resources to delete). See `setup` for details.
     volumes:
       - ./dd_demo_toolkit:/app/dd_demo_toolkit:ro
       - ./verticals:/app/verticals:ro
+      # Retail extensions (verticals/retail/extensions.py) manage the KnitWell Synthetics
+      # tests with this script, so Deploy rebuilds them and teardown removes them.
+      - ./docker/knitwell_storefront/synthetics:/app/docker/knitwell_storefront/synthetics:ro
     restart: "no"
     profiles:
       - teardown
@@ -145,10 +155,15 @@ services:
       - PYTHONUNBUFFERED=1
       - DD_API_KEY=${DD_API_KEY:?DD_API_KEY not set — run via `make teardown-all`}
       - DD_APP_KEY=${DD_APP_KEY:?DD_APP_KEY not set — run via `make teardown-all`}
+      - DD_RUM_APPLICATION_ID=${DD_RUM_APPLICATION_ID:-}
+      - RETAIL_SYNTHETICS_BROWSER_BRANDS=${RETAIL_SYNTHETICS_BROWSER_BRANDS:-}
     # Live source mount for parity with the other lifecycle services (see `setup`).
     volumes:
       - ./dd_demo_toolkit:/app/dd_demo_toolkit:ro
       - ./verticals:/app/verticals:ro
+      # Retail extensions (verticals/retail/extensions.py) manage the KnitWell Synthetics
+      # tests with this script, so Deploy rebuilds them and teardown removes them.
+      - ./docker/knitwell_storefront/synthetics:/app/docker/knitwell_storefront/synthetics:ro
     restart: "no"
     profiles:
       - teardown-all

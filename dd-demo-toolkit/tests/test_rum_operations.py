@@ -21,7 +21,10 @@ class _FakeAPI:
         if method == "DELETE":
             self.deleted.append(endpoint.rsplit("/", 1)[-1])
             return {}
-        assert endpoint == OPERATIONS_ENDPOINT
+        # Regression (2026-12-08): listing is GET /operations/search; GET /operations
+        # is a 404 in Datadog, so teardown deleted nothing and Deploy piled them up.
+        assert endpoint == f"{OPERATIONS_ENDPOINT}/search"
+        assert params["page[offset]"] == 0
         return {"data": self.existing}
 
 
@@ -59,3 +62,20 @@ def test_teardown_only_deletes_matching_vertical():
     ])
     res = RUMOperationManager().teardown(api, "retail")
     assert res["deleted_ids"] == ["a"] and api.deleted == ["a"]
+
+
+def test_teardown_pages_through_every_operation():
+    pages = {0: [{"id": f"op{i}", "attributes": {"name": f"n{i}", "tags": ["vertical:retail"]}} for i in range(100)],
+             100: [{"id": "last", "attributes": {"name": "z", "tags": ["vertical:retail"]}}]}
+    deleted = []
+
+    class Paged(_FakeAPI):
+        def _request(self, method, endpoint, json_data=None, params=None):
+            if method == "DELETE":
+                deleted.append(endpoint.rsplit("/", 1)[-1])
+                return {}
+            assert endpoint == f"{OPERATIONS_ENDPOINT}/search"
+            return {"data": pages[params["page[offset]"]]}
+
+    res = RUMOperationManager().teardown(Paged(), "retail")
+    assert res["total_deleted"] == 101 and "last" in deleted
