@@ -278,3 +278,17 @@ def test_vercel_drain_function_record_links_the_request_trace(traced):
     assert lam and lam[-1]["message"].startswith("REPORT")
     assert lam[-1]["traceId"] == TRACE_ID
     assert lam[-1]["spanId"] == format(server.span_id, "016x")
+
+
+def test_vercel_drain_records_checkouts_whose_brand_is_only_in_the_body(traced):
+    # Plain API clients POST /api/checkout with the brand in JSON and no Referer:
+    # the middleware can't see it, the handler fills it in for the drain record.
+    module, client, capture = traced
+    module._drain.drain()
+    r = client.post("/api/checkout", json={"brand": "chicos", "method": "standard"},
+                    headers={"traceparent": TRACEPARENT})
+    assert r.status_code in (200, 402)
+    lam = [x for x in module._drain.drain() if x["source"] == "lambda"]
+    assert lam and lam[-1]["service"] == "chicos-storefront" and lam[-1]["path"] == "/api/checkout"
+    assert lam[-1]["traceId"] == TRACE_ID
+    assert _by_name(capture)["fastapi.request"].get_tag("vercel.project") == "chicos-storefront"

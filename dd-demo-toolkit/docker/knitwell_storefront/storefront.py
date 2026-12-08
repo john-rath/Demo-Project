@@ -150,19 +150,35 @@ def _log(event: str, brand: str, **fields) -> None:
 
 
 _tracer = None   # ddtrace tracer once setup_tracing() enables it
-# The request's Vercel routing tags, and the trace ids its drain records carry.
-# The HTTP middleware can't see ddtrace's request span, the handlers can: they
-# tag it and write its ids into this dict, which the middleware set.
+# The request's Vercel routing and the trace ids its drain records carry. The
+# HTTP middleware sets this dict; it can't see ddtrace's request span or a JSON
+# body's brand, the handlers can: they fill both in (_tag_brand, _vercel_link).
 _vercel_ctx: contextvars.ContextVar = contextvars.ContextVar("vercel_ctx", default=None)
+
+
+def _vercel_route(ctx):
+    """(brand, edge PoP, Function region) once the request's brand is known."""
+    brand = (ctx or {}).get("brand")
+    if brand not in BRANDS:
+        return None
+    if "pop" not in ctx:
+        ctx["pop"] = vercel_drain.edge_region(
+            ctx["key"], promo=brand == vercel_drain.INCIDENT_BRAND and _drain.incident_active())
+    return brand, ctx["pop"], vercel_drain.FUNCTION_REGION[ctx["pop"]]
 
 
 def _vercel_link(root) -> None:
     ctx = _vercel_ctx.get()
-    if ctx is None or root is None or ctx.get("trace_id"):
+    route = _vercel_route(ctx)
+    if route is None or root is None or ctx.get("trace_id"):
         return
+    brand, pop, region = route
     ctx["trace_id"], ctx["span_id"] = format(root.trace_id, "032x"), format(root.span_id, "016x")
-    for key, value in ctx["tags"].items():
+    for key, value in {"vercel.project": vercel_drain.project(brand), "vercel.edge_region": pop,
+                       "vercel.region": region, "vercel.deployment_id": _drain.live[brand].id}.items():
         root.set_tag(key, value)
+
+
 _llmobs = None   # ddtrace.llmobs.LLMObs once LLM Observability is enabled
 _ai_guard = None  # ddtrace AI Guard client when the org and keys allow it
 
@@ -295,7 +311,12 @@ _drain = vercel_drain.Drain(BRANDS, STATE_DIR)
 
 def _tag_brand(brand) -> None:
     """Set `brand` on the request's service entry span (a real span tag)."""
-    if _tracer is None or brand not in BRANDS:
+    if brand not in BRANDS:
+        return
+    ctx = _vercel_ctx.get()
+    if ctx is not None and ctx.get("brand") not in BRANDS:
+        ctx["brand"] = brand   # a JSON body's brand: the middleware couldn't see it
+    if _tracer is None:
         return
     root = _tracer.current_root_span()
     if root is not None:
@@ -322,29 +343,27 @@ async def tag_brand(request: Request, call_next):
     _tag_brand(brand)
     _drain.tick()
     path = request.url.path
-    if brand not in BRANDS or path.startswith(UNTRACED_PREFIXES):
+    if path.startswith(UNTRACED_PREFIXES) or not (brand in BRANDS or path.startswith("/api/")):
         return await call_next(request)
     # Vercel routing: the shopper's edge PoP (stable per RUM session) and the
     # Function region it runs in; on the request span and in the drain records.
     client_ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
         request.client.host if request.client else "")
     ua, referer = request.headers.get("user-agent", ""), request.headers.get("referer", "")
-    pop = vercel_drain.edge_region(vercel_drain.session_key(request.cookies, client_ip, ua),
-                                   promo=brand == vercel_drain.INCIDENT_BRAND and _drain.incident_active())
-    request.state.vercel_pop = pop
-    request.state.vercel_lines = []
-    ctx = {"tags": {"vercel.project": vercel_drain.project(brand), "vercel.edge_region": pop,
-                    "vercel.region": vercel_drain.FUNCTION_REGION[pop],
-                    "vercel.deployment_id": _drain.live[brand].id}}
+    ctx = {"key": vercel_drain.session_key(request.cookies, client_ip, ua),
+           "brand": brand if brand in BRANDS else None, "lines": []}
     _vercel_ctx.set(ctx)
     started = perf_counter()
     response = await call_next(request)
+    route = _vercel_route(ctx)
+    if route is None:
+        return response
+    brand, pop, _ = route
     if path.startswith("/api/"):
         _drain.function(brand, pop, request.method, path, response.status_code,
                         (perf_counter() - started) * 1000, int(response.headers.get("content-length") or 0),
                         ua, referer, client_ip,
-                        trace_id=ctx.get("trace_id", ""), span_id=ctx.get("span_id", ""),
-                        lines=request.state.vercel_lines)
+                        trace_id=ctx.get("trace_id", ""), span_id=ctx.get("span_id", ""), lines=ctx["lines"])
     else:
         _drain.page(brand, pop, path, ua, referer, client_ip)
     return response
@@ -431,7 +450,8 @@ async def checkout(request: Request) -> JSONResponse:
     except (TypeError, ValueError):
         total = 0.0
     if card:
-        _drain.firewall(brand, getattr(request.state, "vercel_pop", "iad1"), "/api/checkout",
+        route = _vercel_route(_vercel_ctx.get())
+        _drain.firewall(brand, route[1] if route else "iad1", "/api/checkout",
                         request.headers.get("user-agent", ""),
                         request.headers.get("x-forwarded-for", "").split(",")[0].strip())
         return await _authorize_card(brand, card, total)
@@ -478,16 +498,17 @@ async def checkout(request: Request) -> JSONResponse:
 async def _edge_config_read(request: Request, brand: str) -> None:
     """Deployments that read checkout promo rules from Vercel Edge Config (the
     `vercel-region` incident's) do it here; reads from cle1 go slow then."""
-    pop = getattr(request.state, "vercel_pop", "iad1")
-    region = vercel_drain.FUNCTION_REGION.get(pop, "iad1")
+    ctx = _vercel_ctx.get()
+    route = _vercel_route(ctx)
+    region = route[2] if route else "iad1"
     delay = _drain.edge_config_delay(brand, region)
     if delay is None:
         return
     with _span("edge-config.get", "vercel-edge-config", brand=brand,
                **{"edge_config.key": "checkout-promo-rules", "vercel.region": region}):
         await asyncio.sleep(delay)
-    if delay > 0.25 and hasattr(request.state, "vercel_lines"):
-        request.state.vercel_lines.append(
+    if delay > 0.25 and ctx is not None:
+        ctx["lines"].append(
             ("warning", f'[edge-config] get("checkout-promo-rules") took {int(delay * 1000)}ms in {region}, '
                         "over the 250ms budget"))
 
