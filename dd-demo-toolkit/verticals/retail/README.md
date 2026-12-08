@@ -399,6 +399,14 @@ last-modified time, so built-in table freshness has nothing to read. Verified
 2026-12-03 with a 9-minute Talbots stall on the test stack: Talbots went to
 **Alert**, the other seven stayed OK.
 
+Row Count: Deploy also creates `[KnitWell] <brand>: inventory row count`, a
+built-in Row Count monitor per brand on the same table (tagged `brand:<slug>`,
+every 5 min). That is what fills the table page's **Row Count** chart. The
+Agent receives its `SELECT COUNT(1)` over Remote Configuration (checked
+2026-12-08: first value after about 4 minutes, then every 5). The table's
+built-in **Freshness** chart stays empty on Postgres (no last-modified time in
+system metadata); use the Monitors tab or the dashboard for freshness.
+
 A first cross-brand monitor (one custom SQL over all brands, anchored on the
 `knitwell` database entity) was removed: database-anchored monitors are never
 delivered to the Agent, so anchor custom SQL on a table.

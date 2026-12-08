@@ -95,6 +95,10 @@ def test_deploy_creates_one_name_anchored_freshness_monitor_per_brand(ext, monke
     posts = [b for m, e, b in api.calls if m == "POST" and e == "/api/v1/monitor"]
     assert [p["name"] for p in posts].count(ext.JOB_MONITOR_NAME) == 1
     posts = [p for p in posts if p["name"] != ext.JOB_MONITOR_NAME]
+    rows = [p for p in posts if p["name"].endswith("inventory row count")]
+    assert len(rows) == 8, "built-in Row Count per brand fills the table page's Row Count chart"
+    assert {p["options"]["variables"][0]["measure"] for p in rows} == {"row_count"}
+    posts = [p for p in posts if p not in rows]
     assert len(posts) == 8 and result["total_errors"] == 0
     brands = {next(t for t in p["tags"] if t.startswith("brand:")) for p in posts}
     assert len(brands) == 8, "one monitor per brand, never a blended one"
@@ -119,7 +123,7 @@ def test_deploy_without_clean_updates_instead_of_duplicating(ext, monkeypatch):
                   filters=[{"id": "rf1", "attributes": {"name": ext.RETENTION_FILTER["name"]}}])
     result = ext.deploy(api, "retail")
     assert ("PUT", "/api/v1/monitor/42") in [(m, e) for m, e, _ in api.calls]
-    assert sum(1 for m, e, _ in api.calls if m == "POST" and e == "/api/v1/monitor") == 8
+    assert sum(1 for m, e, _ in api.calls if m == "POST" and e == "/api/v1/monitor") == 16
     assert not any(m == "POST" and "retention-filters" in e for m, e, _ in api.calls), "filter duplicated"
     assert any("Synthetics" in s for s in result["skipped"])
 

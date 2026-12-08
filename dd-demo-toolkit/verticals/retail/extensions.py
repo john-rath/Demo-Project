@@ -96,6 +96,38 @@ def stale_monitor(slug: str, schema: str, display: str, vertical_name: str = "re
     }
 
 
+def rows_monitor_name(display: str) -> str:
+    return f"[KnitWell] {display}: inventory row count"
+
+
+def rows_monitor(slug: str, schema: str, display: str, vertical_name: str = "retail") -> Dict[str, Any]:
+    """Built-in Row Count on the brand's inventory table: what fills the table page's Row Count chart."""
+    return {
+        "name": rows_monitor_name(display),
+        "type": "data-quality alert",
+        "query": 'formula("query1").last("15m") < 1',
+        "message": (f"{display} inventory (`knitwell.{schema}.inventory_levels`, retail-warehouse) "
+                    "has no rows ({{value}})."),
+        "tags": [f"vertical:{vertical_name}", "dd-demo-toolkit:true", "team:dd-demo-retail",
+                 "incident_domain:data-quality", "env:demo", f"brand:{slug}",
+                 "service:inventory-availability-api"],
+        "priority": 4,
+        "options": {
+            "thresholds": {"critical": 1},
+            "notify_no_data": False,
+            "include_tags": True,
+            "variables": [{
+                "data_source": "data_quality_metrics",
+                "name": "query1",
+                "measure": "row_count",
+                "filter": ("search for table where "
+                           f"`name:inventory_levels AND schema:{schema} AND database:knitwell`"),
+                "monitor_options": {"crontab_override": "*/5 * * * *"},
+            }],
+        },
+    }
+
+
 JOB_MONITOR_NAME = "[KnitWell] Inventory feed job failing, by brand (OpenLineage)"
 
 
@@ -148,6 +180,7 @@ def _deploy_stale_monitors(api_client, vertical_name: str, dry_run: bool, result
         for m in listed if isinstance(listed, list) else listed.get("monitors", []):
             existing.setdefault(m.get("name"), m.get("id"))
     bodies = [stale_monitor(slug, schema, display, vertical_name) for slug, schema, display in BRANDS]
+    bodies += [rows_monitor(slug, schema, display, vertical_name) for slug, schema, display in BRANDS]
     for body in bodies + [job_monitor(vertical_name)]:
         if dry_run:
             result["created_names"].append(body["name"])
