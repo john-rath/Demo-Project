@@ -63,7 +63,8 @@
     .cat-link { background:#fff; border:1px solid var(--line); padding:28px 16px; text-align:center; border-radius:6px; font-size:18px; }
     .grid { display:grid; grid-template-columns:repeat(4,1fr); gap:20px; margin-top:20px; }
     .product-card, .rec-card { background:#fff; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-    .swatch { height:180px; }
+    .swatch { height:180px; display:flex; align-items:center; justify-content:center; }
+    .swatch svg { height:86%; width:auto; max-width:90%; }
     .product-card .meta, .rec-card .meta { padding:12px; font:14px system-ui, sans-serif; }
     .price { color:var(--muted); margin-top:4px; }
     .pdp { display:grid; grid-template-columns:1fr 1fr; gap:40px; }
@@ -157,7 +158,33 @@ function products(brand, cat) {
     name: `${a} ${NOUN[cat] || cat}`,
     price: 49 + ((i * 17 + cat.length * 7) % 90),
     color: COLORS[(i + cat.length) % COLORS.length],
+    cat,
   }));
+}
+// Placeholder product art: a garment silhouette in the product color on a soft
+// tinted ground, so cards read as clothing rather than a failed image load.
+const TOP = 'M35 14 L20 24 L8 44 L22 50 L28 40 L28 86 L72 86 L72 40 L78 50 L92 44 L80 24 L65 14 Q50 28 35 14Z';
+const PANT = 'M30 10 L70 10 L76 90 L56 90 L50 36 L44 90 L24 90Z';
+const SHAPES = {
+  Dresses: 'M38 8 L34 30 L40 42 L28 92 L72 92 L60 42 L66 30 L62 8 Q50 20 38 8Z',
+  Tops: TOP,
+  Pants: PANT,
+  Jackets: 'M36 12 L18 22 L10 80 L24 82 L30 46 L30 88 L70 88 L70 46 L76 82 L90 80 L82 22 L64 12 L50 30Z M50 30 L50 88',
+  Outerwear: 'M36 12 L18 22 L10 80 L24 82 L30 46 L30 88 L70 88 L70 46 L76 82 L90 80 L82 22 L64 12 L50 30Z M50 30 L50 88',
+  Bras: 'M18 44 Q18 68 34 68 Q50 68 50 48 Q50 68 66 68 Q82 68 82 44 L82 38 Q50 30 18 38Z M30 36 L26 12 M70 36 L74 12',
+  Panties: 'M14 30 L86 30 L80 48 Q62 76 50 76 Q38 76 20 48Z',
+  Leggings: 'M32 8 L68 8 L66 92 L54 92 L50 34 L46 92 L34 92Z',
+  Sleepwear: `${TOP}|${PANT}`,
+  Loungewear: `${TOP}|${PANT}`,
+  Wellness: 'M58 12 H74 V20 Q80 24 80 32 V84 Q80 90 74 90 H58 Q52 90 52 84 V32 Q52 24 58 20Z M14 46 H46 V88 H14Z M20 46 V88',
+};
+function garment(cat, color) {
+  const d = SHAPES[cat] || TOP;
+  const paths = d.includes('|')
+    ? `<g transform="translate(2 2) scale(.6)"><path d="${TOP}"/></g><g transform="translate(38 34) scale(.6)"><path d="${PANT}"/></g>`
+    : `<path d="${d}"/>`;
+  return `<div class="swatch" style="background:color-mix(in srgb, ${color} 16%, #f4f1ec)">
+    <svg viewBox="0 0 100 100" fill="${color}" stroke="rgba(0,0,0,.28)" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true">${paths}</svg></div>`;
 }
 function findProduct(brand, sku) {
   for (const c of catsFor(brand)) { const p = products(brand, c).find(x => x.sku === sku); if (p) return [p, c]; }
@@ -227,14 +254,14 @@ async function render() {
     const cat = catsFor(brand).find(c => slug(c) === parts[2]) || catsFor(brand)[0];
     view('category', brand);
     app.innerHTML = `<h2>${cat}</h2><div class="grid">` + products(brand, cat).map(p =>
-      `<a class="product-card" data-href="/${brand}/p/${p.sku}"><div class="swatch" style="background:${p.color}"></div>
+      `<a class="product-card" data-href="/${brand}/p/${p.sku}">${garment(p.cat, p.color)}
        <div class="meta">${p.name}<div class="price">$${p.price}</div></div></a>`).join('') + '</div>';
   } else if (parts[1] === 'p') {
     const [p, cat] = findProduct(brand, parts[2]);
     if (!p) return go(`/${brand}`);
     assist.product = p.name;
     view('product', brand);
-    app.innerHTML = `<div class="pdp"><div class="swatch" style="background:${p.color}"></div><div>
+    app.innerHTML = `<div class="pdp">${garment(p.cat, p.color)}<div>
       <div class="muted">${b.name} · ${cat}</div><h2>${p.name}</h2><div class="price">$${p.price}</div>
       <div class="sizes" id="size-select">${SIZES.map(s => `<button class="size" data-size="${s}">${s}</button>`).join('')}</div>
       <button class="btn" id="add-to-cart">Add to bag</button>
@@ -335,7 +362,7 @@ async function loadRecs(brand, p, cat) {
   el.innerHTML = data.items.map((it, i) => {
     const rc = others[i % others.length]; const rp = products(brand, rc)[(i * 3 + 1) % ADJ.length];
     return `<a class="rec-card" data-sku="${rp.sku}" data-instock="${it.in_stock}" data-href="/${brand}/p/${rp.sku}">
-      <div class="swatch" style="background:${rp.color}"></div><div class="meta">${rp.name}<div class="price">$${rp.price}</div>
+      ${garment(rp.cat, rp.color)}<div class="meta">${rp.name}<div class="price">$${rp.price}</div>
       <span class="tag ${it.in_stock ? '' : 'oos'}">${it.in_stock ? 'In stock in your size' : 'Out of stock in your size'}</span></div></a>`;
   }).join('');
   el.querySelectorAll('.rec-card').forEach(card => card.addEventListener('click', () => {
